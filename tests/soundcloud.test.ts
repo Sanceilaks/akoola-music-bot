@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { access, mkdtemp, readFile, rm, writeFile, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defaultConfig, normalizeConfig, plansFor, publicConfig } from "../src/server/config/model";
-import { selectSource } from "../src/server/sources/registry";
+import { defaultConfig, normalizeConfig, plansFor, publicConfig, saveGeneral, saveProvider, upsertProxy, upsertStreamer } from "../src/server/config/model";
+import { resolveMusic, selectSource } from "../src/server/sources/registry";
 import { claimsSoundCloud, expandShortUrl, soundcloudSource, tracksFromMetadata } from "../src/server/sources/soundcloud";
 
 const track = {
@@ -150,6 +150,94 @@ printf '%s' '{"id":"293","title":"Flickermood","webpage_url":"https://soundcloud
 		]);
 		expect(result.tracks.every((entry) =>
 			entry.source === "playlist")).toBe(true);
+	});
+
+	test("imports up to 500 likes from a bare SoundCloud profile or its Likes link", async () => {
+		const directory = await mkdtemp(join(tmpdir(), "akoola-sc-likes-test-"));
+		const binary = join(directory, "yt-dlp");
+		const bareProfile = "https://www.soundcloud.com/listener/?si=tracking";
+		const normalizedLikes = "https://www.soundcloud.com/listener/likes?si=tracking";
+		const uploadsUrl = "https://soundcloud.com/listener/tracks";
+		const likes = "https://m.soundcloud.com/listener/likes/?si=tracking";
+		const missing = "https://soundcloud.com/artist/missing-metadata";
+		const set = "https://soundcloud.com/artist/sets/liked-set";
+		const beyondLimit = "https://soundcloud.com/artist/beyond-limit";
+		const originalBinary = process.env.YT_DLP_BIN;
+
+		try {
+			await Promise.all([
+				writeFile(join(directory, "likes.json"), JSON.stringify({
+					title: "Listener (Likes)",
+					entries: [
+						{ title: "Liked set", url: set },
+						{ url: missing },
+						track,
+						{ url: missing },
+						...Array(496).fill(track),
+						{ ...track, webpage_url: beyondLimit }
+					]
+				})),
+				writeFile(join(directory, "uploads.json"), JSON.stringify({ title: "Listener (Tracks)", entries: [track] })),
+				writeFile(join(directory, "track.json"), JSON.stringify({ title: "Hydrated", webpage_url: missing })),
+				writeFile(binary, `#!/bin/sh
+dir=$(dirname "$0")
+printf '%s\\n' "$*" >> "$dir/calls"
+for url in "$@"; do :; done
+case "$url" in
+  '${likes}'|'${normalizedLikes}') cat "$dir/likes.json" ;;
+  '${uploadsUrl}') cat "$dir/uploads.json" ;;
+  '${missing}') cat "$dir/track.json" ;;
+  *) exit 5 ;;
+esac
+`, { mode: 0o755 })
+			]);
+			process.env.YT_DLP_BIN = binary;
+
+			let config = upsertStreamer(defaultConfig(), { kind: "volna", name: "Volna", baseUrl: "https://volna.example" });
+			const [server] = config.streamers;
+
+			config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: [server!.id] });
+
+			const inheritedVolna = { config, bitrate: config.bitrate };
+
+			config = upsertProxy(config, { name: "Metadata", url: "http://proxy.example:8080" });
+			config = saveProvider(config, {
+				id: "soundcloud", enabled: true, proxy: config.proxies[0]!.id, metadataSource: "provider",
+				streaming: [{ mode: "volna", proxy: "inherit-instance", streamerId: server!.id }]
+			});
+
+			const runtime = { config, bitrate: config.bitrate };
+			const liked = await resolveMusic(bareProfile, undefined, runtime);
+			const explicitLikes = await resolveMusic(likes, undefined, runtime);
+			const uploads = await resolveMusic(uploadsUrl, undefined, runtime);
+			const calls = (await readFile(join(directory, "calls"), "utf8")).trim().split("\n");
+
+			expect(liked.title).toBe("Listener (Likes)");
+			expect(liked.tracks).toHaveLength(499);
+			expect(explicitLikes).toEqual(liked);
+			expect(liked.tracks.slice(0, 3).map(({ canonicalUrl, source }) =>
+				[canonicalUrl, source])).toEqual([[missing, "playlist"], [track.webpage_url, "playlist"], [missing, "playlist"]]);
+			expect(liked.tracks.some(({ canonicalUrl }) =>
+				canonicalUrl === set || canonicalUrl === beyondLimit)).toBe(false);
+			expect(uploads.title).toBe("Listener (Tracks)");
+			expect(uploads.tracks).toHaveLength(1);
+			expect(calls).toHaveLength(5);
+			expect(calls[0]).toContain(`--flat-playlist --dump-single-json --playlist-end 500 --proxy http://proxy.example:8080/ -- ${normalizedLikes}`);
+			expect(calls[0]).toContain("--skip-download");
+			expect(calls[1]).toContain(`--playlist-end 1 --proxy http://proxy.example:8080/ -- ${missing}`);
+			expect(calls[2]).toEndWith(`-- ${likes}`);
+			expect(calls[4]).toEndWith(`-- ${uploadsUrl}`);
+
+			expect(await resolveMusic(bareProfile, undefined, inheritedVolna)).toEqual(liked);
+			expect(await resolveMusic(likes, undefined, inheritedVolna)).toEqual(liked);
+		} finally {
+			if (originalBinary === undefined)
+				delete process.env.YT_DLP_BIN;
+			else
+				process.env.YT_DLP_BIN = originalBinary;
+
+			await rm(directory, { recursive: true, force: true });
+		}
 	});
 
 	test("adds a default streaming plan to old saved configurations", () => {
