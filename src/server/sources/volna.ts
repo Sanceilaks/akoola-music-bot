@@ -197,12 +197,11 @@ const resolveWithVolna = async (
 	if (!servers.length)
 		throw userError("admin.streamerMissing");
 
-	const token = provider === "yandex" ? config.providers.yandex.token.trim() : undefined;
 	const requests = new AbortController();
 
 	try {
 		return await Promise.any(servers.map(async (server) => {
-			const value = await readVolnaMetadata(server, resolveInstanceProxy(config, server, "metadata"), mediaUrl, token, requests.signal);
+			const value = await readVolnaMetadata(server, resolveInstanceProxy(config, server, "metadata"), mediaUrl, { config, provider }, requests.signal);
 
 			return mapVolnaMetadata(value, provider, mediaUrl);
 		}));

@@ -1,7 +1,11 @@
-import type { AccessToken, IAuthStrategy, SdkConfiguration } from "@spotify/web-api-ts-sdk";
-import { metadataSignal, type ProxyFetch } from "../net/fetch";
+import { createHash } from "crypto";
+import { SpotifyApi, type AccessToken, type IAuthStrategy, type SdkConfiguration } from "@spotify/web-api-ts-sdk";
+import { userError } from "../../i18n/text";
+import { resolveMetadataProxy, type StoredConfig } from "../config/model";
+import { cancellableFetch, createFetch, metadataSignal, proxyKey, type ProxyFetch } from "../net/fetch";
 
 const TOKEN_URL = "https://accounts.spotify.com/api/token";
+const EXPIRY_MARGIN_MS = 30_000;
 
 // ClientCredentialsStrategy calls the global fetch for tokens and ignores the
 // fetch passed to SpotifyApi. This strategy uses the same transport for the
@@ -29,7 +33,7 @@ class ProxiedClientCredentials implements IAuthStrategy {
 	}
 
 	async getAccessToken(): Promise<AccessToken | null> {
-		if (!this.cached || (this.cached.expires ?? 0) <= Date.now())
+		if (!this.cached || (this.cached.expires ?? 0) <= Date.now() + EXPIRY_MARGIN_MS)
 			return null;
 
 		return this.cached;
@@ -39,10 +43,15 @@ class ProxiedClientCredentials implements IAuthStrategy {
 		this.cached = null;
 	}
 
+	rejectAccessToken(token: AccessToken): void {
+		if (this.cached === token)
+			this.removeAccessToken();
+	}
+
 	getOrCreateAccessToken(): Promise<AccessToken> {
 		const current = this.cached;
 
-		if (current && (current.expires ?? 0) > Date.now())
+		if (current && (current.expires ?? 0) > Date.now() + EXPIRY_MARGIN_MS)
 			return Promise.resolve(current);
 
 		if (!this.pending) {
@@ -66,33 +75,49 @@ class ProxiedClientCredentials implements IAuthStrategy {
 		const credentials = Buffer.from(`${this.clientId}:${this.clientSecret}`).toString("base64");
 		const refresh = this.refreshToken;
 
-		const response = await this.transport()(TOKEN_URL, {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/x-www-form-urlencoded",
-				"Authorization": `Basic ${credentials}`
-			},
-			body: refresh
-				? `grant_type=refresh_token&refresh_token=${encodeURIComponent(refresh)}`
-				: "grant_type=client_credentials"
-		});
+		const signal = AbortSignal.timeout(15_000);
+		let response: Response;
 
-		if (!response.ok)
-			throw new Error("Failed to get access token.");
+		try {
+			response = await this.transport()(TOKEN_URL, {
+				method: "POST",
+				redirect: "manual",
+				signal,
+				headers: {
+					"Content-Type": "application/x-www-form-urlencoded",
+					"Authorization": `Basic ${credentials}`
+				},
+				body: refresh
+					? `grant_type=refresh_token&refresh_token=${encodeURIComponent(refresh)}`
+					: "grant_type=client_credentials"
+			});
+		} catch {
+			throw userError("spotify.tokenAcquisition", { detail: signal.aborted ? "Request timed out" : "Transport error" });
+		}
 
-		const json = (await response.json()) as Partial<AccessToken>;
-		const expiresIn = Number(json.expires_in);
+		if (!response.ok) {
+			void response.body?.cancel().catch(() =>
+				undefined);
+
+			throw userError("spotify.tokenAcquisition", { detail: `HTTP ${response.status}` });
+		}
+
+		const json = await response.json().catch(() =>
+			null) as Partial<AccessToken> | null;
+
+		const expiresIn = Number(json?.expires_in);
+
+		if (typeof json?.access_token !== "string" || !/^[a-z\d._~+/=-]+$/i.test(json.access_token)
+			|| !Number.isSafeInteger(expiresIn) || expiresIn <= 0)
+			throw userError("spotify.tokenAcquisition", { detail: "Invalid token response" });
 
 		const token: AccessToken = {
-			access_token: typeof json.access_token === "string" ? json.access_token : "",
+			access_token: json.access_token,
 			token_type: typeof json.token_type === "string" ? json.token_type : "Bearer",
-			expires_in: Number.isFinite(expiresIn) ? expiresIn : 0,
+			expires_in: expiresIn,
 			refresh_token: typeof json.refresh_token === "string" ? json.refresh_token : "",
-			expires: Date.now() + (Number.isFinite(expiresIn) ? expiresIn * 1000 : 0)
+			expires: Date.now() + expiresIn * 1000
 		};
-
-		if (!token.access_token)
-			throw new Error("Failed to get access token.");
 
 		if (token.refresh_token)
 			this.refreshToken = token.refresh_token;
@@ -103,4 +128,41 @@ class ProxiedClientCredentials implements IAuthStrategy {
 	}
 }
 
-export { ProxiedClientCredentials };
+const spotifyCacheKey = (config: StoredConfig): string => {
+	const { clientId, clientSecret, refreshToken } = config.providers.spotify;
+
+	return createHash("sha256").update(JSON.stringify([
+		clientId, clientSecret, refreshToken, proxyKey(resolveMetadataProxy(config, "spotify"))
+	])).digest("hex");
+};
+
+let cachedClient: { key: string; auth: ProxiedClientCredentials; api: SpotifyApi } | undefined;
+
+const spotifyConnection = (config: StoredConfig) => {
+	const key = spotifyCacheKey(config);
+
+	if (cachedClient?.key !== key) {
+		const { clientId, clientSecret, refreshToken } = config.providers.spotify;
+		const request = createFetch(resolveMetadataProxy(config, "spotify"));
+		const auth = new ProxiedClientCredentials(clientId, clientSecret, request, refreshToken);
+
+		cachedClient = { key, auth, api: new SpotifyApi(auth, { fetch: cancellableFetch(request) }) };
+	}
+
+	return cachedClient;
+};
+
+const spotifyClient = (config: StoredConfig): SpotifyApi =>
+	spotifyConnection(config).api;
+
+const requireSpotifyCredentials = (config: StoredConfig): void => {
+	const provider = config.providers.spotify;
+
+	if (!provider.enabled)
+		throw userError("source.disabled");
+
+	if (!provider.clientId.trim() || !provider.clientSecret.trim())
+		throw userError("spotify.credentials");
+};
+
+export { ProxiedClientCredentials, requireSpotifyCredentials, spotifyCacheKey, spotifyClient, spotifyConnection };

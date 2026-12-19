@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
 	availability, defaultConfig, deleteStreamer, normalizeConfig, plansFor, publicConfig,
 	resolveMetadataStreamerIds, resolveInstanceProxy, saveGeneral, saveProvider, upsertProxy, upsertStreamer
@@ -7,6 +7,7 @@ import { checkVolna, openVolna } from "../src/server/net/volna";
 import { openTrackAudio, resolveMusic } from "../src/server/sources/registry";
 
 const sourceUrl = "https://open.spotify.com/track/Spotify123";
+const youtubeUrl = "https://www.youtube.com/watch?v=Video123";
 const yandexUrl = "https://music.yandex.ru/album/10/track/20";
 
 describe("Volna metadata and audio routing", () => {
@@ -30,7 +31,7 @@ describe("Volna metadata and audio routing", () => {
 
 			await reading.promise;
 
-			return Response.json({ id: "Spotify123", source: "spotify", title: "Complete result" });
+			return Response.json({ id: "Video123", source: "youtube", title: "Complete result" });
 		} });
 
 		try {
@@ -44,7 +45,7 @@ describe("Volna metadata and audio routing", () => {
 					id)
 			});
 
-			const result = await resolveMusic(sourceUrl, undefined, { config, bitrate: config.bitrate });
+			const result = await resolveMusic(youtubeUrl, undefined, { config, bitrate: config.bitrate });
 
 			expect(result.tracks[0]?.label).toBe("Complete result");
 			await cancelled.promise;
@@ -61,9 +62,9 @@ describe("Volna metadata and audio routing", () => {
 
 		config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: [one!.id] });
 		expect(resolveMetadataStreamerIds(config, "spotify")).toEqual([one!.id]);
-		expect(availability(config).spotify).toBe(true);
+		expect(availability(config).spotify).toBe(false);
 		expect(publicConfig(config).providers.find(({ id }) =>
-			id === "spotify")?.available).toBe(true);
+			id === "spotify")?.available).toBe(false);
 		expect(() =>
 			deleteStreamer(config, one!.id)).toThrow(/admin\.streamerInUse/);
 		config = saveProvider(config, { id: "youtube", enabled: true, proxy: "inherit", metadataSource: "provider" });
@@ -89,6 +90,14 @@ describe("Volna metadata and audio routing", () => {
 
 	test("resolves metadata through the global Volna selection for all four providers", async () => {
 		let calls = 0;
+		const originalFetch = globalThis.fetch;
+
+		const stub: typeof fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) =>
+			String(input) === "https://accounts.spotify.com/api/token"
+				? Response.json({ access_token: "routing-token", expires_in: 3600 })
+				: originalFetch(input, init), { preconnect: originalFetch.preconnect });
+
+		const mock = spyOn(globalThis, "fetch").mockImplementation(stub);
 
 		const gateway = Bun.serve({ port: 0, fetch(request) {
 			const url = new URL(request.url);
@@ -104,6 +113,7 @@ describe("Volna metadata and audio routing", () => {
 					: mediaUrl.hostname.includes("yandex") ? "yandex-music" : "youtube";
 
 			expect(request.headers.get("X-Yandex-Music-Token")).toBe(source === "yandex-music" ? "listener-secret" : null);
+			expect(request.headers.get("X-Spotify-Token")).toBe(source === "spotify" ? "Bearer routing-token" : null);
 
 			const id = source === "spotify" ? "Spotify123" : source === "youtube" ? "Video123" : "20";
 
@@ -112,10 +122,11 @@ describe("Volna metadata and audio routing", () => {
 
 		try {
 			let config = upsertStreamer(defaultConfig(), {
-				name: "Gateway", kind: "volna", baseUrl: `http://127.0.0.1:${gateway.port}`, trustYandex: true
+				name: "Gateway", kind: "volna", baseUrl: `http://127.0.0.1:${gateway.port}`, trustCredentials: true
 			});
 
 			config = saveProvider(config, { id: "yandex", enabled: true, proxy: "inherit", token: "listener-secret" });
+			config = saveProvider(config, { id: "spotify", enabled: true, proxy: "direct", clientId: "routing-test", clientSecret: "client-secret" });
 			config = saveGeneral(config, {
 				bitrate: "128k", globalProxy: "direct", globalMetadataSource: [config.streamers[0]!.id]
 			});
@@ -140,6 +151,7 @@ describe("Volna metadata and audio routing", () => {
 			expect(calls).toBe(5);
 		} finally {
 			gateway.stop(true);
+			mock.mockRestore();
 		}
 	});
 
@@ -155,7 +167,7 @@ describe("Volna metadata and audio routing", () => {
 				return new Response("ok");
 
 			return path.endsWith("/metadata")
-				? Response.json({ id: "Spotify123", source: "spotify", title: "Title" })
+				? Response.json({ id: "Video123", source: "youtube", title: "Title" })
 				: new Response("ID3audio");
 		} });
 
@@ -184,13 +196,13 @@ describe("Volna metadata and audio routing", () => {
 				bitrate: "128k", globalProxy: metadataProxy!.id, globalMetadataSource: [streamerId], globalStreamingProxy: audioProxy!.id
 			});
 			config = saveProvider(config, {
-				id: "spotify", enabled: true, proxy: "inherit",
+				id: "youtube", enabled: true, proxy: "inherit",
 				streaming: [{ mode: "volna", proxy: "inherit", streamerId }]
 			});
 
 			const play = async () => {
 				const runtime = { config, bitrate: config.bitrate };
-				const { tracks } = await resolveMusic(sourceUrl, undefined, runtime);
+				const { tracks } = await resolveMusic(youtubeUrl, undefined, runtime);
 				const audio = await openTrackAudio(tracks[0]!, runtime);
 
 				await audio.remove?.();
@@ -199,24 +211,24 @@ describe("Volna metadata and audio routing", () => {
 			await play();
 			expect(proxyCalls).toEqual([1, 1]);
 			config = saveProvider(config, {
-				id: "spotify", enabled: true, proxy: "direct",
+				id: "youtube", enabled: true, proxy: "direct",
 				streaming: [{ mode: "volna", proxy: "direct", streamerId }]
 			});
 			await play();
 			expect(proxyCalls).toEqual([2, 1]);
-			config = saveProvider(config, { id: "spotify", enabled: true, proxy: audioProxy!.id });
+			config = saveProvider(config, { id: "youtube", enabled: true, proxy: audioProxy!.id });
 			await play();
 			expect(proxyCalls).toEqual([3, 1]);
 			expect(paths).toEqual(Array.from({ length: 3 }, () =>
 				["/api/v1/metadata", "/api/v1/stream"]).flat());
-			expect(plansFor(normalizeConfig(config), "spotify", sourceUrl)[0]?.proxy).toEqual({ kind: "direct" });
+			expect(plansFor(normalizeConfig(config), "youtube", youtubeUrl)[0]?.proxy).toEqual({ kind: "direct" });
 
 			const connection = config.streamers[0]!;
 
 			expect((await checkVolna(connection, resolveInstanceProxy(config, connection, "metadata"))).ok).toBe(true);
 			expect(proxyCalls).toEqual([4, 1]);
 			config = saveProvider(config, {
-				id: "spotify", enabled: true, proxy: audioProxy!.id, streamingProxy: metadataProxy!.id,
+				id: "youtube", enabled: true, proxy: audioProxy!.id, streamingProxy: metadataProxy!.id,
 				streaming: [{ mode: "volna", proxy: "inherit", streamerId }]
 			});
 			await play();
@@ -230,7 +242,7 @@ describe("Volna metadata and audio routing", () => {
 
 	test("rejects SOCKS streaming proxies and protects loopback Yandex tokens on the actual request route", async () => {
 		let config = upsertStreamer(defaultConfig(), {
-			name: "Gateway", kind: "volna", baseUrl: "http://127.0.0.1:8080", trustYandex: true
+			name: "Gateway", kind: "volna", baseUrl: "http://127.0.0.1:8080", trustCredentials: true
 		});
 
 		const streamerId = config.streamers[0]!.id;
@@ -260,7 +272,7 @@ describe("Volna metadata and audio routing", () => {
 			})).toThrow(/admin\.volnaTrustRequired/);
 		await expect(openVolna(config.streamers[0]!, {
 			kind: "proxy", id: proxy, name: "HTTP", endpoint: "http://proxy.example:8080", protocol: "http"
-		}, yandexUrl, new AbortController().signal, new AbortController().signal, "listener-secret"))
+		}, yandexUrl, new AbortController().signal, new AbortController().signal, { config, provider: "yandex" }))
 			.rejects.toMatchObject({ userKey: "admin.volnaTrustRequired" });
 		config = upsertProxy(config, { name: "SOCKS", url: "socks5://proxy.example:1080" });
 		expect(() =>

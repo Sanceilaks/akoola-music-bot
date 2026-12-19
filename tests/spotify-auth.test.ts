@@ -2,8 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { SpotifyApi } from "@spotify/web-api-ts-sdk";
 import { defaultConfig, publicConfig, saveProvider, upsertProxy } from "../src/server/config/model";
 import { cancellableFetch, metadataSignal, type ProxyFetch } from "../src/server/net/fetch";
-import { ProxiedClientCredentials } from "../src/server/sources/spotify-auth";
-import { spotifyCacheKey, spotifyClient } from "../src/server/sources/spotify";
+import { ProxiedClientCredentials, spotifyCacheKey, spotifyClient } from "../src/server/sources/spotify-auth";
 
 const json = (body: unknown): Response =>
 	new Response(JSON.stringify(body), {
@@ -28,7 +27,7 @@ describe("spotify transport auth", () => {
 			urls.push(url);
 
 			if (url.includes("accounts.spotify.com")) {
-				expect(init?.signal).toBeUndefined();
+				expect(init?.signal).not.toBe(search.signal);
 				tokenCalls += 1;
 				await gate;
 
@@ -67,13 +66,13 @@ describe("spotify transport auth", () => {
 		expect(urls.join("\n")).not.toContain("secret");
 	});
 
-	test("an expired token is requested again", async () => {
+	test("a token within the expiry margin is requested again", async () => {
 		let tokenCalls = 0;
 
 		const fetchImpl: ProxyFetch = async () => {
 			tokenCalls += 1;
 
-			return json({ access_token: `tok-${tokenCalls}`, token_type: "Bearer", expires_in: 0 });
+			return json({ access_token: `tok-${tokenCalls}`, token_type: "Bearer", expires_in: 15 });
 		};
 
 		const strategy = new ProxiedClientCredentials("id", "secret", fetchImpl);
@@ -146,7 +145,7 @@ describe("spotify transport auth", () => {
 			return json({
 				access_token: `tok-${calls}`,
 				token_type: "Bearer",
-				expires_in: 0,
+				expires_in: 15,
 				refresh_token: calls === 1 ? "rotated" : ""
 			});
 		};

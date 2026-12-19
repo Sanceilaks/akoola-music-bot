@@ -592,7 +592,7 @@ const StreamerCard = ({
 	const [name, setName] = useState(streamer.name);
 	const [baseUrl, setBaseUrl] = useState(streamer.baseUrl);
 	const [proxy, setProxy] = useState(streamer.proxy);
-	const [trustYandex, setTrustYandex] = useState(streamer.trustYandex);
+	const [trustCredentials, setTrustCredentials] = useState(streamer.trustCredentials);
 
 	return (
 		<div className="flex flex-col gap-3 rounded-lg border border-border p-3">
@@ -644,8 +644,8 @@ const StreamerCard = ({
 							id={`akoola-volna-trust-${streamer.id}`}
 							label={t("admin.volnaTrust")}
 							hint={t("admin.volnaTrustHint")}
-							checked={trustYandex}
-							onChange={setTrustYandex}
+							checked={trustCredentials}
+							onChange={setTrustCredentials}
 						/>
 					)
 					: null}
@@ -654,7 +654,7 @@ const StreamerCard = ({
 					onClick={() =>
 						run(() =>
 							callAction("saveStreamer", {
-								id: streamer.id, name, baseUrl, proxy, trustYandex
+								id: streamer.id, name, baseUrl, proxy, trustCredentials
 							}))}
 				>
 					{t("admin.save")}
@@ -753,7 +753,7 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
 	const [baseUrl, setBaseUrl] = useState("");
 	const [proxy, setProxy] = useState("direct");
 	const [headers, setHeaders] = useState<ReturnType<typeof emptyHeader>[]>([]);
-	const [trustYandex, setTrustYandex] = useState(false);
+	const [trustCredentials, setTrustCredentials] = useState(false);
 
 	const title = kind === "volna" ? "Volna" : "YDLS";
 
@@ -793,8 +793,8 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
 							id="akoola-volna-trust-new"
 							label={t("admin.volnaTrust")}
 							hint={t("admin.volnaTrustHint")}
-							checked={trustYandex}
-							onChange={setTrustYandex}
+							checked={trustCredentials}
+							onChange={setTrustCredentials}
 						/>
 					)
 					: null}
@@ -861,7 +861,7 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
 								baseUrl,
 								kind,
 								proxy,
-								trustYandex,
+								trustCredentials,
 								headers: headers.filter((header) =>
 									header.name.trim() || header.value).map(({ name, value }) =>
 									({ name, value }))
@@ -871,7 +871,7 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
 							setBaseUrl("");
 							setProxy("direct");
 							setHeaders([]);
-							setTrustYandex(false);
+							setTrustCredentials(false);
 
 							return result;
 						})}
@@ -919,7 +919,7 @@ const SourceCard = ({
 	const [metadataSource, setMetadataSource] = useState(provider.metadataSource);
 
 	const volnaServers = config.streamers.filter((item) =>
-		item.kind === "volna" && (provider.id !== "yandex" || item.trustYandex));
+		item.kind === "volna" && (item.trustCredentials || (provider.id !== "yandex" && provider.id !== "spotify")));
 
 	const effectiveMetadataSource = metadataSource === "inherit" ? config.globalMetadataSource : metadataSource;
 
@@ -976,7 +976,7 @@ const SourceCard = ({
 							: provider.metadataSource, config, t)
 					})}
 				</p>
-				<Field label={t("admin.metadataProxy")} hint={t("admin.metadataProxyHint")}>
+				<Field label={t("admin.metadataProxy")} hint={t(provider.id === "spotify" ? "admin.spotifyMetadataProxyHint" : "admin.metadataProxyHint")}>
 					<ChoiceSelect
 						id={`${provider.id}-proxy`}
 						label={t("admin.metadataProxy")}
@@ -1037,7 +1037,7 @@ const SourceCard = ({
 				: null}
 			{provider.id === "spotify"
 				? (
-					<SettingsSection title={t("admin.sectionCredentials")}>
+					<SettingsSection title={t("admin.sectionCredentials")} description={t("admin.spotifyCredentialsHelp")}>
 						<Field label={t("admin.clientId")} hint={t("admin.clientIdHint")}>
 							<Input
 								id="akoola-spotify-id"

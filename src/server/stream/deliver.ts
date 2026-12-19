@@ -81,9 +81,7 @@ const openProviderAudio = async (
 								if (!plan.streamer)
 									throw userError("admin.streamerMissing");
 
-								const token = provider === "yandex" ? config.providers.yandex.token.trim() : undefined;
-
-								return openVolna(plan.streamer, plan.proxy, mediaUrl, child, timeout, token);
+								return openVolna(plan.streamer, plan.proxy, mediaUrl, child, timeout, { config, provider });
 							}
 
 							case "raw-link":

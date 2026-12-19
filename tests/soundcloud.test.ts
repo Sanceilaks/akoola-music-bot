@@ -258,7 +258,7 @@ esac
 
 		config.proxies = [{ id: "metadata", name: "Metadata", url: "http://proxy.example:8080", username: "", password: "" }];
 		config.providers.soundcloud.proxy = "metadata";
-		config.streamers = [{ id: "remote", name: "Remote", baseUrl: "https://ydls.example/yt", headers: [], kind: "ydls", proxy: "direct", trustYandex: false }];
+		config.streamers = [{ id: "remote", name: "Remote", baseUrl: "https://ydls.example/yt", headers: [], kind: "ydls", proxy: "direct", trustCredentials: false }];
 		config.providers.soundcloud.streaming = [
 			{ id: "local", mode: "yt-dlp", proxy: "inherit", streamerId: null },
 			{ id: "remote", mode: "ydls", proxy: "direct", streamerId: "remote" }

@@ -11,7 +11,7 @@ import {
 import { technicalDetail } from "../net/error-detail";
 import { createFetch, proxiedFetch } from "../net/fetch";
 import { searchSongItems } from "../sources/youtube";
-import { spotifyClient } from "../sources/spotify";
+import { spotifyClient } from "../sources/spotify-auth";
 import { soundcloudSource } from "../sources/soundcloud";
 import { createClient, searchTrack } from "../yandex";
 import { blankTrack, type PlayableTrack } from "../sources/types";

@@ -7,7 +7,10 @@ import type { MusicSourceId } from "../src/server/sources/types";
 const originalFetch = globalThis.fetch;
 
 const stubFetch = (request: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>) => {
-	globalThis.fetch = Object.assign(request, { preconnect: originalFetch.preconnect });
+	globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) =>
+		new URL(String(input)).hostname === "accounts.spotify.com"
+			? Response.json({ access_token: "album-token", expires_in: 3600 })
+			: request(input, init), { preconnect: originalFetch.preconnect });
 };
 
 afterEach(() => {
@@ -16,13 +19,14 @@ afterEach(() => {
 
 const configured = (provider: MusicSourceId) => {
 	const config = upsertStreamer(defaultConfig(), {
-		kind: "volna", name: "Volna", baseUrl: "https://volna.example/prefix", trustYandex: provider === "yandex",
+		kind: "volna", name: "Volna", baseUrl: "https://volna.example/prefix", trustCredentials: provider === "yandex" || provider === "spotify",
 		headers: [{ name: "Authorization", value: "Bearer gateway-secret" }]
 	});
 
 	return saveProvider(config, {
 		id: provider, enabled: true, proxy: "direct", metadataSource: [config.streamers[0]!.id],
 		token: provider === "yandex" ? "listener-secret" : undefined,
+		clientId: "album-test", clientSecret: "client-secret",
 		streaming: [{ mode: "volna", proxy: "inherit-instance", streamerId: config.streamers[0]!.id }]
 	});
 };
@@ -66,6 +70,7 @@ describe("Volna album metadata", () => {
 				expect(url.origin).toBe("https://volna.example");
 				expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer gateway-secret");
 				expect(new Headers(init?.headers).get("X-Yandex-Music-Token")).toBe(row.provider === "yandex" ? "listener-secret" : null);
+				expect(new Headers(init?.headers).get("X-Spotify-Token")).toBe(row.provider === "spotify" ? "Bearer album-token" : null);
 				expect(init?.redirect).toBe("manual");
 				calls.push({ path: url.pathname, url: url.searchParams.get("url") });
 
@@ -147,7 +152,7 @@ describe("Volna album metadata", () => {
 	test("album metadata participates in the server race and skips malformed responses", async () => {
 		let config = configured("spotify");
 
-		config = upsertStreamer(config, { kind: "volna", name: "Second", baseUrl: "https://second.example" });
+		config = upsertStreamer(config, { kind: "volna", name: "Second", baseUrl: "https://second.example", trustCredentials: true });
 		config = saveProvider(config, { id: "spotify", enabled: true, proxy: "direct", metadataSource: config.streamers.map(({ id }) =>
 			id) });
 

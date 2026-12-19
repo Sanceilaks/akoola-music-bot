@@ -1,56 +1,17 @@
-import { createHash } from "crypto";
-import { SpotifyApi } from "@spotify/web-api-ts-sdk";
-import type { Album } from "@spotify/web-api-ts-sdk";
-import { resolveMetadataProxy, type StoredConfig } from "../config/model";
+import type { Album, SpotifyApi } from "@spotify/web-api-ts-sdk";
 import { userError, type MessageParams } from "../../i18n/text";
 import { technicalDetail } from "../net/error-detail";
-import { cancellableFetch, createFetch, metadataSignal, proxyKey } from "../net/fetch";
+import { metadataSignal } from "../net/fetch";
 import {
 	pickMatch,
 	scoreRecording,
 	type Recording
 } from "../match/recording";
 import { searchSongItems, searchVideoItems } from "./youtube";
-import { ProxiedClientCredentials } from "./spotify-auth";
+import { requireSpotifyCredentials, spotifyClient } from "./spotify-auth";
 import type { StreamLog } from "../stream/label";
 import { openProviderAudio } from "../stream/deliver";
 import { blankTrack, type MusicSource, type PlayableTrack, type PlaybackRuntime } from "./types";
-
-const clients = new Map<string, SpotifyApi>();
-
-const spotifyCacheKey = (config: StoredConfig): string => {
-	const provider = config.providers.spotify;
-	const proxy = resolveMetadataProxy(config, "spotify");
-	const secret = createHash("sha256").update(provider.clientSecret).digest("hex").slice(0, 12);
-	const refresh = createHash("sha256").update(provider.refreshToken).digest("hex").slice(0, 12);
-
-	return `${provider.clientId}:${secret}:${refresh}:${proxyKey(proxy)}`;
-};
-
-const spotifyClient = (config: StoredConfig): SpotifyApi => {
-	const provider = config.providers.spotify;
-	const key = spotifyCacheKey(config);
-	const existing = clients.get(key);
-
-	if (existing)
-		return existing;
-
-	const fetchImpl = createFetch(resolveMetadataProxy(config, "spotify"));
-
-	const created = new SpotifyApi(
-		new ProxiedClientCredentials(
-			provider.clientId,
-			provider.clientSecret,
-			fetchImpl,
-			provider.refreshToken
-		),
-		{ fetch: cancellableFetch(fetchImpl) }
-	);
-
-	clients.set(key, created);
-
-	return created;
-};
 
 const statusOf = (error: unknown): number | null => {
 	if (!error || typeof error !== "object" || !("status" in error))
@@ -113,16 +74,6 @@ const parseSpotifyUrl = (raw: string): SpotifyTarget | null => {
 	} catch {
 		return null;
 	}
-};
-
-const requireCredentials = (runtime: PlaybackRuntime): void => {
-	const provider = runtime.config.providers.spotify;
-
-	if (!provider.enabled)
-		throw userError("source.disabled");
-
-	if (!provider.clientId.trim() || !provider.clientSecret.trim())
-		throw userError("spotify.credentials");
 };
 
 type SpotifyMeta = {
@@ -301,7 +252,7 @@ const spotifySource: MusicSource = {
 	id: "spotify",
 	claim: claimsSpotify,
 	resolve: async (query, runtime, searchLimit, signal) => {
-		requireCredentials(runtime);
+		requireSpotifyCredentials(runtime.config);
 
 		const api = spotifyClient(runtime.config);
 		const target = parseSpotifyUrl(query);
@@ -415,4 +366,4 @@ const spotifySource: MusicSource = {
 	}
 };
 
-export { claimsSpotify, fromTrack, pageTracks, parseSpotifyUrl, spotifyCacheKey, spotifyClient, spotifySource };
+export { claimsSpotify, fromTrack, pageTracks, parseSpotifyUrl, spotifySource };

@@ -14,7 +14,10 @@ const soundcloudUrl = "https://soundcloud.com/artist/sets/mix";
 const originalFetch = globalThis.fetch;
 
 const stubFetch = (fetchImpl: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>) => {
-	globalThis.fetch = Object.assign(fetchImpl, { preconnect: originalFetch.preconnect });
+	globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) =>
+		new URL(String(input)).hostname === "accounts.spotify.com"
+			? Response.json({ access_token: "fixture-token", expires_in: 3600 })
+			: fetchImpl(input, init), { preconnect: originalFetch.preconnect });
 };
 
 afterEach(() => {
@@ -26,7 +29,7 @@ const configure = (provider: MusicProviderId, baseUrl = "https://volna.example/a
 		name: "Gateway",
 		kind: "volna",
 		baseUrl,
-		trustYandex: provider === "yandex",
+		trustCredentials: provider === "yandex" || provider === "spotify",
 		headers: [{ name: "Authorization", value: "Bearer server-secret" }]
 	});
 
@@ -37,16 +40,33 @@ const configure = (provider: MusicProviderId, baseUrl = "https://volna.example/a
 		enabled: true,
 		proxy: "direct",
 		token: provider === "yandex" ? "listener-secret" : undefined,
+		clientId: "volna-test",
+		clientSecret: "client-secret",
 		metadataSource: [server.id],
 		streaming: [{ mode: "volna", proxy: "direct", streamerId: server.id }]
 	});
 };
 
 describe("Volna", () => {
-	test("default streaming follows effective metadata servers dynamically for every provider", () => {
-		let config = upsertStreamer(defaultConfig(), { kind: "volna", name: "One", baseUrl: "https://one.example", trustYandex: true });
+	test("migrates saved credential forwarding and respects an explicit opt-out", () => {
+		const legacy = { id: "server", kind: "volna", baseUrl: "https://volna.example", trustYandex: true };
 
-		config = upsertStreamer(config, { kind: "volna", name: "Two", baseUrl: "https://two.example", trustYandex: true });
+		const config = normalizeConfig({ version: 1, streamers: [
+			legacy,
+			{ ...legacy, id: "revoked", trustCredentials: false },
+			{ ...legacy, id: "other", kind: "ydls" }
+		] });
+
+		expect(config.streamers[0]?.trustCredentials).toBe(true);
+		expect(config.streamers[0]).not.toHaveProperty("trustYandex");
+		expect(config.streamers[1]?.trustCredentials).toBe(false);
+		expect(config.streamers[2]?.trustCredentials).toBe(false);
+	});
+
+	test("default streaming follows effective metadata servers dynamically for every provider", () => {
+		let config = upsertStreamer(defaultConfig(), { kind: "volna", name: "One", baseUrl: "https://one.example", trustCredentials: true });
+
+		config = upsertStreamer(config, { kind: "volna", name: "Two", baseUrl: "https://two.example", trustCredentials: true });
 
 		const [one, two] = config.streamers;
 
@@ -88,7 +108,7 @@ describe("Volna", () => {
 	test("default Volna entries inherit each instance streaming route and enforce Yandex trust on that route", () => {
 		let config = upsertProxy(defaultConfig(), { name: "Audio", url: "http://proxy.example:8080" });
 
-		config = upsertStreamer(config, { kind: "volna", name: "Loopback", baseUrl: "http://127.0.0.1:8081", proxy: "inherit", trustYandex: true });
+		config = upsertStreamer(config, { kind: "volna", name: "Loopback", baseUrl: "http://127.0.0.1:8081", proxy: "inherit", trustCredentials: true });
 
 		const proxy = config.proxies[0]!;
 		const server = config.streamers[0]!;
@@ -103,9 +123,13 @@ describe("Volna", () => {
 	});
 
 	test("races default metadata-selected Volna audio requests and cancels the loser", async () => {
-		let config = upsertStreamer(defaultConfig(), { kind: "volna", name: "Slow", baseUrl: "https://slow.example" });
+		let config = saveProvider(defaultConfig(), {
+			id: "spotify", enabled: true, proxy: "direct", clientId: "volna-test", clientSecret: "client-secret"
+		});
 
-		config = upsertStreamer(config, { kind: "volna", name: "Fast", baseUrl: "https://fast.example" });
+		config = upsertStreamer(config, { kind: "volna", name: "Slow", baseUrl: "https://slow.example", trustCredentials: true });
+
+		config = upsertStreamer(config, { kind: "volna", name: "Fast", baseUrl: "https://fast.example", trustCredentials: true });
 		config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: config.streamers.map(({ id }) =>
 			id) });
 
@@ -148,10 +172,12 @@ describe("Volna", () => {
 	});
 
 	test("races all selected metadata servers and cancels losers after the first valid result", async () => {
-		let config = defaultConfig();
+		let config = saveProvider(defaultConfig(), {
+			id: "spotify", enabled: true, proxy: "direct", clientId: "volna-test", clientSecret: "client-secret"
+		});
 
 		for (const name of ["slow", "invalid", "error", "fast"])
-			config = upsertStreamer(config, { kind: "volna", name, baseUrl: `https://${name}.example` });
+			config = upsertStreamer(config, { kind: "volna", name, baseUrl: `https://${name}.example`, trustCredentials: true });
 
 		config = saveGeneral(config, {
 			bitrate: "128k", globalProxy: "direct", globalMetadataSource: config.streamers.map(({ id }) =>
@@ -200,7 +226,7 @@ describe("Volna", () => {
 	test("reports metadata failure when every selected Volna server fails without a provider fallback", async () => {
 		let config = configure("spotify");
 
-		config = upsertStreamer(config, { name: "Second", kind: "volna", baseUrl: "https://second.example" });
+		config = upsertStreamer(config, { name: "Second", kind: "volna", baseUrl: "https://second.example", trustCredentials: true });
 		config = saveProvider(config, {
 			id: "spotify", enabled: true, proxy: "direct", metadataSource: config.streamers.map(({ id }) =>
 				id)
@@ -310,7 +336,7 @@ describe("Volna", () => {
 		expect(volnaMetadataUrl("spotify", "spotify:track:Spotify123")).toBe(sourceUrl);
 	});
 
-	test("resolves and streams Spotify without credentials or a local matching request", async () => {
+	test("resolves and streams Spotify with a bearer token and without a local matching request", async () => {
 		const config = configure("spotify");
 		const calls: string[] = [];
 		let cancelled = false;
@@ -321,6 +347,7 @@ describe("Volna", () => {
 			expect(url.origin).toBe("https://volna.example");
 			expect(url.searchParams.get("url")).toBe(sourceUrl);
 			expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer server-secret");
+			expect(new Headers(init?.headers).get("X-Spotify-Token")).toBe("Bearer fixture-token");
 			expect(new Headers(init?.headers).has("X-Yandex-Music-Token")).toBe(false);
 			calls.push(url.pathname);
 
@@ -488,7 +515,7 @@ describe("Volna", () => {
 			return new Response("ID3audio");
 		});
 
-		const body = await openVolna(config.streamers[0]!, direct, url, handoff.signal, deadline.signal);
+		const body = await openVolna(config.streamers[0]!, direct, url, handoff.signal, deadline.signal, { config, provider: "youtube" });
 
 		deadline.abort();
 		expect(requestSignal?.aborted).toBe(false);
@@ -510,7 +537,7 @@ describe("Volna", () => {
 						deadline.abort(new DOMException("Test deadline", "TimeoutError")));
 				}
 			})));
-		await expect(openVolna(config.streamers[0]!, direct, sourceUrl, new AbortController().signal, deadline.signal))
+		await expect(openVolna(config.streamers[0]!, direct, sourceUrl, new AbortController().signal, deadline.signal, { config, provider: "spotify" }))
 			.rejects.toMatchObject({ userKey: "stream.timeout" });
 	});
 });

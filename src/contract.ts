@@ -144,7 +144,7 @@ type PublicConfig = {
 		proxy: ProxyRef;
 		metadataEffective: PublicEffective | null;
 		streamingEffective: PublicEffective;
-		trustYandex: boolean;
+		trustCredentials: boolean;
 	}[];
 	providers: PublicProvider[];
 };
@@ -261,7 +261,7 @@ type TSharkord = {
 				headers?: { name: string; value?: string; clear?: boolean }[];
 				kind?: StreamerKind;
 				proxy?: ProxyRef;
-				trustYandex?: boolean;
+				trustCredentials?: boolean;
 			};
 			response: AdminResult;
 		};

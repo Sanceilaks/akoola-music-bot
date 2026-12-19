@@ -1,6 +1,6 @@
 # Proxy routing
 
-General has independent Metadata Proxy, Artwork Proxy, and Streaming Proxy settings. All default to Direct except Artwork Proxy, which defaults to Disabled. Native provider requests use the source Metadata Proxy, then General when inherited. Source metadata settings do not override a Volna instance.
+General has independent Metadata Proxy, Artwork Proxy, and Streaming Proxy settings. All default to Direct except Artwork Proxy, which defaults to Disabled. Native provider requests use the source Metadata Proxy, then General when inherited. This includes Spotify access token requests even when Spotify metadata or playback uses Volna. The source Metadata Proxy does not override the routes for requests to Volna itself.
 
 ## Volna and YDLS instances
 
@@ -56,6 +56,6 @@ Direct ends the selected chain. The resolver never switches between inheritance 
 
 ## Connection checks
 
-The saved connection's Test button checks instance defaults. YDLS probes its streaming route. Volna checks `/healthz` through both its metadata and streaming routes, with separate results if the effective routes differ. Identical routes share one request labeled for both purposes. A failed route does not hide another route's result. Custom connection headers are sent, but the Yandex token is never included in health checks. Proxy endpoints and header values stay server-side.
+The saved connection's Test button checks instance defaults. YDLS probes its streaming route. Volna checks `/healthz` through both its metadata and streaming routes, with separate results if the effective routes differ. Identical routes share one request labeled for both purposes. A failed route does not hide another route's result. Custom connection headers are sent, but provider tokens are never included in health checks. Proxy endpoints and header values stay server-side.
 
-Streaming entry overrides are evaluated during playback and can be investigated through Diagnostic. Effective labels on saved instances show their metadata and streaming defaults; entries show their resolved audio route. Yandex credential forwarding requires explicit permission on each selected Volna instance and HTTPS or a genuinely direct loopback HTTP request, including after resolving inheritance.
+Streaming entry overrides are evaluated during playback and can be investigated through Diagnostic. Effective labels on saved instances show their metadata and streaming defaults; entries show their resolved audio route. Credential forwarding for all sources shares one permission per Volna instance and requires HTTPS or a genuinely direct loopback HTTP request, including after resolving inheritance.
