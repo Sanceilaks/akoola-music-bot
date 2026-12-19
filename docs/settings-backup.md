@@ -51,7 +51,8 @@ configuration to Sharkord's 64 KiB storage limit.
 
 The JSON envelope has `format: "akoola-settings"`, `version: 1`, `createdAt`,
 `pluginVersion`, `includesSecrets` and a `config` object with configuration version
-1. Missing known configuration fields receive current defaults. Unsupported
+1. Missing known configuration fields receive current defaults. Older backups that
+still store Volna `trustYandex` import that flag as `trustCredentials`. Unsupported
 format/configuration versions, unknown configuration fields, malformed entries,
 duplicate proxy/server IDs, invalid URLs/headers, unsupported streaming modes and unresolved
 references are rejected rather than silently removed. Duplicate streaming row IDs

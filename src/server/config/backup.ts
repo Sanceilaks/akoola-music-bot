@@ -45,6 +45,27 @@ const validateAt = (path: string, validate: () => unknown): void => {
 const record = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
+// Older backups stored Volna forwarding permission as trustYandex.
+const migrateLegacyBackupConfig = (value: Record<string, unknown>): Record<string, unknown> => {
+	if (!Array.isArray(value.streamers))
+		return value;
+
+	return {
+		...value,
+		streamers: value.streamers.map((entry) => {
+			if (!record(entry) || !Object.hasOwn(entry, "trustYandex"))
+				return entry;
+
+			const { trustYandex, ...rest } = entry;
+
+			return {
+				...rest,
+				trustCredentials: rest.trustCredentials ?? trustYandex
+			};
+		})
+	};
+};
+
 // Normalization may fill missing fields, but imports must never silently discard
 // malformed or unknown supplied fields, entries, or unsupported modes.
 const assertSuppliedFields = (value: unknown, normalized: unknown, path = "config"): void => {
@@ -72,9 +93,10 @@ const validateBackupConfig = (value: unknown): StoredConfig => {
 	if (!record(value) || value.version !== 1)
 		throw backupError("backup.version", "Configuration version is missing or unsupported (expected 1)");
 
-	const config = normalizeConfig(value);
+	const supplied = migrateLegacyBackupConfig(value);
+	const config = normalizeConfig(supplied);
 
-	assertSuppliedFields(value, config);
+	assertSuppliedFields(supplied, config);
 
 	for (const [name, rows] of [["proxies", config.proxies], ["streamers", config.streamers]] as const)
 		if (new Set(rows.map((row) =>

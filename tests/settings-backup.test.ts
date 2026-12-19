@@ -199,6 +199,34 @@ describe("settings backup files", () => {
 		await expect(readSettingsBackup(gzipSync(Buffer.alloc(2 * 1024 * 1024, 65)).toString("base64"))).rejects.toThrow(/backup.invalid/);
 	});
 
+	test("legacy trustYandex backups import as trustCredentials", async () => {
+		const exported = await exportSettings(configured(), false);
+
+		const legacy = editArchive(exported.data, (value) => {
+			const streamer = ((value.config as { streamers: Array<Record<string, unknown>> }).streamers[0])!;
+
+			expect(streamer.trustCredentials).toBe(true);
+			streamer.trustYandex = true;
+			delete streamer.trustCredentials;
+		});
+
+		const imported = await readSettingsBackup(legacy);
+
+		expect(imported.config.streamers[0]?.trustCredentials).toBe(true);
+		expect(imported.config.streamers[0]).not.toHaveProperty("trustYandex");
+
+		const revoked = editArchive(exported.data, (value) => {
+			const streamer = (value.config as StoredConfig).streamers[0] as StoredConfig["streamers"][number] & {
+				trustYandex?: boolean;
+			};
+
+			streamer.trustYandex = true;
+			streamer.trustCredentials = false;
+		});
+
+		expect((await readSettingsBackup(revoked)).config.streamers[0]?.trustCredentials).toBe(false);
+	});
+
 	test("missing known fields receive defaults and duplicate IDs and invalid headers are rejected", async () => {
 		const exported = await exportSettings(defaultConfig(), false);
 

@@ -36,7 +36,7 @@ Do not change any README unless the task explicitly requires that change. Think 
 
 ## Network and credentials
 
-- `trustCredentials` is the single Volna connection permission for all sources that forward credentials. Read legacy `trustYandex` only when normalizing older settings. Check trust against the actual request proxy. Send only the requested provider's token, never credentials on health checks. Spotify uses `X-Spotify-Token: Bearer <access-token>`; its client secret and refresh token go only to Spotify.
+- `trustCredentials` is the single Volna connection permission for all sources that forward credentials. Read legacy `trustYandex` only when normalizing older settings or importing older backups. Check trust against the actual request proxy. Send only the requested provider's token, never credentials on health checks. Spotify uses `X-Spotify-Token: Bearer <access-token>`; its client secret and refresh token go only to Spotify.
 
 - The Yandex OAuth token is one plugin secret. The native path sends it only to `https://api.music.yandex.net`. Send `X-Yandex-Music-Token` only for Yandex requests to an explicitly trusted Volna connection over HTTPS or direct loopback HTTP. Volna requests do not follow redirects. Do not log it, echo it to the client, or enable the library's HTTP logging. Redact `OAuth …` in errors.
 - Check audio URLs against the Yandex host allowlist (`https` only) before the request and again after a redirect. Do not send the token to the CDN.
