@@ -11,6 +11,8 @@ import { getYtDlpExecutable } from "../paths";
 import { blankTrack, type LoadedTracks, type MusicSource, type PlayableTrack } from "./types";
 
 const runFile = promisify(execFile);
+const COLLECTION_LIMIT = 500;
+const HYDRATION_BATCH_SIZE = 8;
 
 const claimsSoundCloud = (query: string): boolean => {
 	try {
@@ -122,6 +124,23 @@ const isCollectionUrl = (raw: string): boolean => {
 	}
 };
 
+const profileLikesUrl = (raw: string): string | null => {
+	const url = new URL(raw);
+	const profile = /^\/([^/]+)(\/likes)?\/?$/.exec(url.pathname);
+	const name = profile?.[1];
+
+	if (!/^(?:(?:www|m)\.)?soundcloud\.com$/.test(url.hostname) || !name
+		|| /^(?:charts|discover|search|stations|stream|upload|you)$/i.test(name))
+		return null;
+
+	if (profile[2])
+		return raw;
+
+	url.pathname = `/${name}/likes`;
+
+	return url.href;
+};
+
 const artistNames = (item: SoundCloudItem): string[] => {
 	const artists = Array.isArray(item.artists)
 		? item.artists.map((artist) =>
@@ -166,6 +185,54 @@ const trackFromItem = (item: SoundCloudItem, origin: PlayableTrack["source"]): P
 
 type MetadataLoader = (url: string) => Promise<unknown>;
 
+const tracksFromLikes = async (metadata: unknown, load: MetadataLoader): Promise<LoadedTracks> => {
+	if (!isItem(metadata) || !Array.isArray(metadata.entries))
+		throw userError("soundcloud.failed");
+
+	const entries = metadata.entries.slice(0, COLLECTION_LIMIT);
+	const tracks: PlayableTrack[] = [];
+	const hydrated = new Map<string, Promise<PlayableTrack | null>>();
+
+	const resolveTrack = async (entry: unknown): Promise<PlayableTrack | null> => {
+		if (!isItem(entry))
+			return null;
+
+		const url = itemUrl(entry);
+
+		// A liked set is a separate collection. Do not fetch or expand it.
+		if (!claimsSoundCloud(url) || isCollectionUrl(url))
+			return null;
+
+		const complete = trackFromItem(entry, "playlist");
+
+		if (complete)
+			return complete;
+
+		let pending = hydrated.get(url);
+
+		if (!pending) {
+			pending = load(url).then((value) =>
+				isItem(value) && !Array.isArray(value.entries) ? trackFromItem(value, "playlist") : null).catch(() =>
+				null);
+			hydrated.set(url, pending);
+		}
+
+		return pending;
+	};
+
+	for (let offset = 0; offset < entries.length; offset += HYDRATION_BATCH_SIZE) {
+		const batch = await Promise.all(entries.slice(offset, offset + HYDRATION_BATCH_SIZE).map(resolveTrack));
+
+		tracks.push(...batch.filter((track) =>
+			track !== null));
+	}
+
+	if (tracks.length === 0)
+		throw userError("soundcloud.likesEmpty");
+
+	return { title: trimmed(metadata.title) || null, tracks };
+};
+
 const tracksFromMetadata = async (
 	metadata: unknown,
 	search: boolean,
@@ -184,11 +251,11 @@ const tracksFromMetadata = async (
 				: "playlist";
 
 		const title = search ? null : trimmed(metadata.title) || null;
-		const entries = metadata.entries.slice(0, search ? searchLimit : 500);
+		const entries = metadata.entries.slice(0, search ? searchLimit : COLLECTION_LIMIT);
 		const tracks: PlayableTrack[] = [];
 
-		for (let offset = 0; offset < entries.length && tracks.length < 500; offset += 8) {
-			const batch = await Promise.all(entries.slice(offset, offset + 8).map(async (entry): Promise<PlayableTrack[]> => {
+		for (let offset = 0; offset < entries.length && tracks.length < COLLECTION_LIMIT; offset += HYDRATION_BATCH_SIZE) {
+			const batch = await Promise.all(entries.slice(offset, offset + HYDRATION_BATCH_SIZE).map(async (entry): Promise<PlayableTrack[]> => {
 				if (!isItem(entry))
 					return [];
 
@@ -224,7 +291,7 @@ const tracksFromMetadata = async (
 		if (tracks.length === 0)
 			throw search ? userError("search.empty") : userError("playlist.empty");
 
-		return { title, tracks: tracks.slice(0, 500) };
+		return { title, tracks: tracks.slice(0, COLLECTION_LIMIT) };
 	}
 
 	const track = trackFromItem(metadata, search ? "search" : "link");
@@ -245,18 +312,21 @@ const soundcloudSource: MusicSource = {
 		const search = !claimsSoundCloud(query);
 		const proxy = resolveMetadataProxy(runtime.config, "soundcloud");
 
-		const target = search
+		const input = search
 			? `scsearch${searchLimit}:${query.trim()}`
 			: await expandShortUrl(query.trim(), createFetch(proxy));
 
+		const likes = search ? null : profileLikesUrl(input);
+		const target = likes ?? input;
+
 		const load = async (url: string): Promise<unknown> => {
 			const collection = isCollectionUrl(url);
-			const count = collection ? "500" : url === target && search ? String(searchLimit) : "1";
+			const count = collection ? COLLECTION_LIMIT : url === target && search ? searchLimit : 1;
 
 			const args = [
 				"--ignore-config", "--use-extractors", "soundcloud.*",
 				"--no-warnings", "--ignore-errors", "--skip-download",
-				"--flat-playlist", "--dump-single-json", "--playlist-end", count,
+				"--flat-playlist", "--dump-single-json", "--playlist-end", String(count),
 				"--proxy", proxy.kind === "direct" ? "" : proxy.endpoint, "--", url
 			];
 
@@ -282,7 +352,11 @@ const soundcloudSource: MusicSource = {
 		};
 
 		try {
-			return await tracksFromMetadata(await load(target), search, load, new Set([target]), searchLimit);
+			const metadata = await load(target);
+
+			return await (likes
+				? tracksFromLikes(metadata, load)
+				: tracksFromMetadata(metadata, search, load, new Set([target]), searchLimit));
 		} catch (error) {
 			if (error instanceof Error && "userKey" in error)
 				throw error;
