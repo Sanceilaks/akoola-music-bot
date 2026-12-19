@@ -301,7 +301,6 @@
   "source.disabled": "That music provider is turned off.",
   "soundcloud.failed": "SoundCloud did not answer.",
   "soundcloud.likesEmpty": "This SoundCloud profile has no playable liked tracks in the import limit.",
-  "soundcloud.likesProviderDefault": "To import SoundCloud likes, set SoundCloud’s Metadata Source to Provider Default.",
   "spotify.credentials": "Spotify needs a client ID and client secret.",
   "spotify.failed": "Spotify did not answer.",
   "spotify.forbidden": "Spotify refused this request. The app may not have access.",

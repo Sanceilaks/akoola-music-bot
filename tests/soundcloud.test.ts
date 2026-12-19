@@ -197,11 +197,8 @@ esac
 			const [server] = config.streamers;
 
 			config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: [server!.id] });
-			await expect(resolveMusic(likes, undefined, { config, bitrate: config.bitrate }))
-				.rejects.toMatchObject({ userKey: "soundcloud.likesProviderDefault" });
-			await expect(resolveMusic(bareProfile, undefined, { config, bitrate: config.bitrate }))
-				.rejects.toMatchObject({ userKey: "soundcloud.likesProviderDefault" });
-			await expect(access(join(directory, "calls"))).rejects.toThrow();
+
+			const inheritedVolna = { config, bitrate: config.bitrate };
 
 			config = upsertProxy(config, { name: "Metadata", url: "http://proxy.example:8080" });
 			config = saveProvider(config, {
@@ -230,6 +227,9 @@ esac
 			expect(calls[1]).toContain(`--playlist-end 1 --proxy http://proxy.example:8080/ -- ${missing}`);
 			expect(calls[2]).toEndWith(`-- ${likes}`);
 			expect(calls[4]).toEndWith(`-- ${uploadsUrl}`);
+
+			expect(await resolveMusic(bareProfile, undefined, inheritedVolna)).toEqual(liked);
+			expect(await resolveMusic(likes, undefined, inheritedVolna)).toEqual(liked);
 		} finally {
 			if (originalBinary === undefined)
 				delete process.env.YT_DLP_BIN;

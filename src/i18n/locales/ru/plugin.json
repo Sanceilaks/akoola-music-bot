@@ -301,7 +301,6 @@
   "source.disabled": "Этот музыкальный сервис отключён.",
   "soundcloud.failed": "SoundCloud не ответил.",
   "soundcloud.likesEmpty": "Среди проверенных отметок «Нравится» этого профиля SoundCloud нет треков, доступных для воспроизведения.",
-  "soundcloud.likesProviderDefault": "Чтобы импортировать понравившиеся треки, выберите для источника метаданных SoundCloud «По умолчанию для провайдера».",
   "spotify.credentials": "Для Spotify нужны идентификатор и секрет клиента.",
   "spotify.failed": "Spotify не ответил.",
   "spotify.forbidden": "Spotify отклонил запрос. Возможно, у приложения нет доступа.",

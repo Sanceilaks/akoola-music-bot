@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { resolveMetadataProxy, resolveMetadataStreamerIds } from "../config/model";
+import { resolveMetadataProxy } from "../config/model";
 import { userError } from "../../i18n/text";
 import { createFetch, type ProxyFetch } from "../net/fetch";
 import { openProviderAudio } from "../stream/deliver";
@@ -318,9 +318,6 @@ const soundcloudSource: MusicSource = {
 
 		const likes = search ? null : profileLikesUrl(input);
 		const target = likes ?? input;
-
-		if (likes && resolveMetadataStreamerIds(runtime.config, "soundcloud").length)
-			throw userError("soundcloud.likesProviderDefault");
 
 		const load = async (url: string): Promise<unknown> => {
 			const collection = isCollectionUrl(url);

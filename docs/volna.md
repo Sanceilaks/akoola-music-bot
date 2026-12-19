@@ -14,7 +14,7 @@ Album support includes Spotify `/album/<id>` (also localized, embed, and URI for
 
 Text search and YouTube Music `/browse/…` album links still use the original provider. Search is not sent to Volna, even though its API offers search for some providers. Spotify still needs its client ID and secret for native search or when Provider Default is selected; public Spotify albums through Volna do not need those credentials.
 
-With SoundCloud's effective **Metadata Source** set to **Provider Default**, a profile link such as `https://soundcloud.com/<profile>` imports liked tracks. An explicit `/likes` link works too. To import the profile's uploads instead, use `https://soundcloud.com/<profile>/tracks`. The first 500 entries in the likes feed are considered per import. Liked sets and unplayable entries are skipped; playable tracks retain their order and repetitions. Volna support is tracked in [Volna #24](https://github.com/Sanceilaks/volna/issues/24).
+SoundCloud profile links such as `https://soundcloud.com/<profile>` and explicit `/likes` links import liked tracks through the native provider regardless of **Metadata Source**. To import the profile's uploads instead, use `https://soundcloud.com/<profile>/tracks`. The first 500 entries in the likes feed are considered per import. Liked sets and unplayable entries are skipped; playable tracks retain their order and repetitions. Volna support is tracked in [Volna #24](https://github.com/Sanceilaks/volna/issues/24).
 
 ## Yandex Music
 
