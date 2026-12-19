@@ -27,7 +27,7 @@ const configured = (clientId: string, names = ["first"]) => {
 	});
 
 	for (const name of names)
-		config = upsertStreamer(config, { name, kind: "volna", baseUrl: `https://${name}.example`, trustSpotify: true });
+		config = upsertStreamer(config, { name, kind: "volna", baseUrl: `https://${name}.example`, trustCredentials: true });
 
 	return saveGeneral(config, {
 		bitrate: "128k", globalProxy: "direct", globalMetadataSource: config.streamers.map(({ id }) =>
@@ -252,15 +252,15 @@ test("Spotify requires explicit trust on the actual route and isolates generated
 
 	const source = { config, provider: "spotify" } as const;
 
-	await expect(readVolnaMetadata({ ...server, trustSpotify: false, trustYandex: true }, direct, spotifyUrl, source))
-		.rejects.toMatchObject({ userKey: "admin.volnaSpotifyTrustRequired" });
+	await expect(readVolnaMetadata({ ...server, trustCredentials: false }, direct, spotifyUrl, source))
+		.rejects.toMatchObject({ userKey: "admin.volnaTrustRequired" });
 	config = upsertProxy(config, { name: "Remote proxy", url: "http://proxy.example:8080" });
 	config = saveGeneral(config, { bitrate: "128k", globalProxy: config.proxies[0]!.id });
 
 	const loopback = { ...server, baseUrl: "http://127.0.0.1:8080", proxy: "inherit" };
 
 	await expect(readVolnaMetadata(loopback, resolveInstanceProxy(config, loopback, "metadata"), spotifyUrl, source))
-		.rejects.toMatchObject({ userKey: "admin.volnaSpotifyTrustRequired" });
+		.rejects.toMatchObject({ userKey: "admin.volnaTrustRequired" });
 	expect(calls).toEqual([]);
 	await expect(readVolnaMetadata(server, direct, spotifyUrl, source)).rejects.toMatchObject({ userKey: "volna.http" });
 	await expect(checkVolna(server, direct)).resolves.toMatchObject({ ok: true });

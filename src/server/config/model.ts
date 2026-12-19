@@ -51,8 +51,7 @@ type StoredStreamer = {
 	headers: StoredHeader[];
 	kind: StreamerKind;
 	proxy: ProxyRef;
-	trustYandex: boolean;
-	trustSpotify: boolean;
+	trustCredentials: boolean;
 };
 
 type StoredStreaming = {
@@ -116,8 +115,7 @@ type PublicStreamer = {
 	proxy: ProxyRef;
 	metadataEffective: PublicEffective | null;
 	streamingEffective: PublicEffective;
-	trustYandex: boolean;
-	trustSpotify: boolean;
+	trustCredentials: boolean;
 };
 
 type PublicEffective
@@ -484,8 +482,7 @@ const normalizeConfig = (value: unknown): StoredConfig => {
 					headers: readHeaders(entry),
 					kind: entry.kind === "volna" ? "volna" as const : "ydls" as const,
 					proxy: asProxyRef(entry.proxy ?? "direct"),
-					trustYandex: entry.kind === "volna" && entry.trustYandex === true,
-					trustSpotify: entry.kind === "volna" && entry.trustSpotify === true
+					trustCredentials: entry.kind === "volna" && (entry.trustCredentials ?? entry.trustYandex) === true
 				}
 			];
 		})
@@ -804,17 +801,12 @@ const findStreamer = (config: StoredConfig, id: string | null, kind: StreamerKin
 	return streamer;
 };
 
-const assertVolnaTrust = (
-	streamer: StoredStreamer,
-	proxy: EffectiveProxy,
-	provider: "yandex" | "spotify" = "yandex"
-): void => {
+const assertVolnaTrust = (streamer: StoredStreamer, proxy: EffectiveProxy): void => {
 	const url = assertStreamerUrl(streamer.baseUrl);
 	const local = ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname);
-	const trusted = provider === "spotify" ? streamer.trustSpotify : streamer.trustYandex;
 
-	if (streamer.kind !== "volna" || !trusted || (url.protocol !== "https:" && !(local && proxy.kind === "direct")))
-		throw userError(provider === "spotify" ? "admin.volnaSpotifyTrustRequired" : "admin.volnaTrustRequired");
+	if (streamer.kind !== "volna" || !streamer.trustCredentials || (url.protocol !== "https:" && !(local && proxy.kind === "direct")))
+		throw userError("admin.volnaTrustRequired");
 };
 
 const resolveEntryProxy = (
@@ -909,8 +901,7 @@ const publicConfig = (config: StoredConfig): PublicConfig =>
 				proxy: streamer.proxy,
 				metadataEffective: streamer.kind === "volna" ? toPublicEffective(resolveInstanceProxy(config, streamer, "metadata")) : null,
 				streamingEffective: toPublicEffective(resolveInstanceProxy(config, streamer, "streaming")),
-				trustYandex: streamer.trustYandex,
-				trustSpotify: streamer.trustSpotify,
+				trustCredentials: streamer.trustCredentials,
 				headers: streamer.headers.map((header) =>
 					({ name: header.name }))
 			})),
@@ -1040,11 +1031,8 @@ const assertProxyRefs = (config: StoredConfig): void => {
 		if (streamer.kind === "volna") {
 			resolveInstanceProxy(config, streamer, "metadata");
 
-			if (streamer.trustYandex)
+			if (streamer.trustCredentials)
 				assertVolnaTrust(streamer, { kind: "direct" });
-
-			if (streamer.trustSpotify)
-				assertVolnaTrust(streamer, { kind: "direct" }, "spotify");
 		}
 	}
 
@@ -1287,8 +1275,7 @@ type StreamerInput = {
 	headers?: HeaderInput[];
 	kind?: StreamerKind;
 	proxy?: ProxyRef;
-	trustYandex?: boolean;
-	trustSpotify?: boolean;
+	trustCredentials?: boolean;
 };
 
 const mergeHeaders = (existing: StoredHeader[], input: HeaderInput[] | undefined): StoredHeader[] => {
@@ -1362,8 +1349,7 @@ const upsertStreamer = (config: StoredConfig, input: StreamerInput): StoredConfi
 	const stored: StoredStreamer = {
 		kind,
 		proxy: input.proxy === undefined ? existing?.proxy ?? "direct" : asProxyRef(input.proxy),
-		trustYandex: kind === "volna" && (input.trustYandex ?? existing?.trustYandex ?? false),
-		trustSpotify: kind === "volna" && (input.trustSpotify ?? existing?.trustSpotify ?? false),
+		trustCredentials: kind === "volna" && (input.trustCredentials ?? existing?.trustCredentials ?? false),
 		id: existing?.id ?? newId(),
 		name,
 		baseUrl: publicUrl(url.toString()),

@@ -126,7 +126,7 @@ describe("instance proxy inheritance", () => {
 
 	test("Yandex trust checks use the instance metadata route and the selected audio inheritance route", () => {
 		let config = upsertStreamer(configured(), {
-			kind: "volna", name: "Volna", baseUrl: "http://127.0.0.1:8080", trustYandex: true
+			kind: "volna", name: "Volna", baseUrl: "http://127.0.0.1:8080", trustCredentials: true
 		});
 
 		const { id } = config.streamers[0]!;

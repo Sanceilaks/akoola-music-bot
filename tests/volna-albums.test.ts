@@ -19,8 +19,7 @@ afterEach(() => {
 
 const configured = (provider: MusicSourceId) => {
 	const config = upsertStreamer(defaultConfig(), {
-		kind: "volna", name: "Volna", baseUrl: "https://volna.example/prefix", trustYandex: provider === "yandex",
-		trustSpotify: provider === "spotify",
+		kind: "volna", name: "Volna", baseUrl: "https://volna.example/prefix", trustCredentials: provider === "yandex" || provider === "spotify",
 		headers: [{ name: "Authorization", value: "Bearer gateway-secret" }]
 	});
 
@@ -153,7 +152,7 @@ describe("Volna album metadata", () => {
 	test("album metadata participates in the server race and skips malformed responses", async () => {
 		let config = configured("spotify");
 
-		config = upsertStreamer(config, { kind: "volna", name: "Second", baseUrl: "https://second.example", trustSpotify: true });
+		config = upsertStreamer(config, { kind: "volna", name: "Second", baseUrl: "https://second.example", trustCredentials: true });
 		config = saveProvider(config, { id: "spotify", enabled: true, proxy: "direct", metadataSource: config.streamers.map(({ id }) =>
 			id) });
 

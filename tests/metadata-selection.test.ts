@@ -85,7 +85,7 @@ describe("metadata source selection", () => {
 	});
 
 	test("requires Yandex credential permission on every inherited server that can receive the token", () => {
-		let config = upsertStreamer(defaultConfig(), { kind: "volna", name: "Trusted", baseUrl: "https://trusted.example", trustYandex: true });
+		let config = upsertStreamer(defaultConfig(), { kind: "volna", name: "Trusted", baseUrl: "https://trusted.example", trustCredentials: true });
 
 		config = upsertStreamer(config, { kind: "volna", name: "Untrusted", baseUrl: "https://untrusted.example" });
 		config = saveProvider(config, { id: "yandex", enabled: true, proxy: "inherit", token: "listener-secret" });

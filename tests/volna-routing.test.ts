@@ -122,7 +122,7 @@ describe("Volna metadata and audio routing", () => {
 
 		try {
 			let config = upsertStreamer(defaultConfig(), {
-				name: "Gateway", kind: "volna", baseUrl: `http://127.0.0.1:${gateway.port}`, trustYandex: true, trustSpotify: true
+				name: "Gateway", kind: "volna", baseUrl: `http://127.0.0.1:${gateway.port}`, trustCredentials: true
 			});
 
 			config = saveProvider(config, { id: "yandex", enabled: true, proxy: "inherit", token: "listener-secret" });
@@ -242,7 +242,7 @@ describe("Volna metadata and audio routing", () => {
 
 	test("rejects SOCKS streaming proxies and protects loopback Yandex tokens on the actual request route", async () => {
 		let config = upsertStreamer(defaultConfig(), {
-			name: "Gateway", kind: "volna", baseUrl: "http://127.0.0.1:8080", trustYandex: true
+			name: "Gateway", kind: "volna", baseUrl: "http://127.0.0.1:8080", trustCredentials: true
 		});
 
 		const streamerId = config.streamers[0]!.id;

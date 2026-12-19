@@ -29,8 +29,7 @@ const configure = (provider: MusicProviderId, baseUrl = "https://volna.example/a
 		name: "Gateway",
 		kind: "volna",
 		baseUrl,
-		trustYandex: provider === "yandex",
-		trustSpotify: provider === "spotify",
+		trustCredentials: provider === "yandex" || provider === "spotify",
 		headers: [{ name: "Authorization", value: "Bearer server-secret" }]
 	});
 
@@ -49,10 +48,25 @@ const configure = (provider: MusicProviderId, baseUrl = "https://volna.example/a
 };
 
 describe("Volna", () => {
-	test("default streaming follows effective metadata servers dynamically for every provider", () => {
-		let config = upsertStreamer(defaultConfig(), { kind: "volna", name: "One", baseUrl: "https://one.example", trustYandex: true });
+	test("migrates saved credential forwarding and respects an explicit opt-out", () => {
+		const legacy = { id: "server", kind: "volna", baseUrl: "https://volna.example", trustYandex: true };
 
-		config = upsertStreamer(config, { kind: "volna", name: "Two", baseUrl: "https://two.example", trustYandex: true });
+		const config = normalizeConfig({ version: 1, streamers: [
+			legacy,
+			{ ...legacy, id: "revoked", trustCredentials: false },
+			{ ...legacy, id: "other", kind: "ydls" }
+		] });
+
+		expect(config.streamers[0]?.trustCredentials).toBe(true);
+		expect(config.streamers[0]).not.toHaveProperty("trustYandex");
+		expect(config.streamers[1]?.trustCredentials).toBe(false);
+		expect(config.streamers[2]?.trustCredentials).toBe(false);
+	});
+
+	test("default streaming follows effective metadata servers dynamically for every provider", () => {
+		let config = upsertStreamer(defaultConfig(), { kind: "volna", name: "One", baseUrl: "https://one.example", trustCredentials: true });
+
+		config = upsertStreamer(config, { kind: "volna", name: "Two", baseUrl: "https://two.example", trustCredentials: true });
 
 		const [one, two] = config.streamers;
 
@@ -94,7 +108,7 @@ describe("Volna", () => {
 	test("default Volna entries inherit each instance streaming route and enforce Yandex trust on that route", () => {
 		let config = upsertProxy(defaultConfig(), { name: "Audio", url: "http://proxy.example:8080" });
 
-		config = upsertStreamer(config, { kind: "volna", name: "Loopback", baseUrl: "http://127.0.0.1:8081", proxy: "inherit", trustYandex: true });
+		config = upsertStreamer(config, { kind: "volna", name: "Loopback", baseUrl: "http://127.0.0.1:8081", proxy: "inherit", trustCredentials: true });
 
 		const proxy = config.proxies[0]!;
 		const server = config.streamers[0]!;
@@ -113,9 +127,9 @@ describe("Volna", () => {
 			id: "spotify", enabled: true, proxy: "direct", clientId: "volna-test", clientSecret: "client-secret"
 		});
 
-		config = upsertStreamer(config, { kind: "volna", name: "Slow", baseUrl: "https://slow.example", trustSpotify: true });
+		config = upsertStreamer(config, { kind: "volna", name: "Slow", baseUrl: "https://slow.example", trustCredentials: true });
 
-		config = upsertStreamer(config, { kind: "volna", name: "Fast", baseUrl: "https://fast.example", trustSpotify: true });
+		config = upsertStreamer(config, { kind: "volna", name: "Fast", baseUrl: "https://fast.example", trustCredentials: true });
 		config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: config.streamers.map(({ id }) =>
 			id) });
 
@@ -163,7 +177,7 @@ describe("Volna", () => {
 		});
 
 		for (const name of ["slow", "invalid", "error", "fast"])
-			config = upsertStreamer(config, { kind: "volna", name, baseUrl: `https://${name}.example`, trustSpotify: true });
+			config = upsertStreamer(config, { kind: "volna", name, baseUrl: `https://${name}.example`, trustCredentials: true });
 
 		config = saveGeneral(config, {
 			bitrate: "128k", globalProxy: "direct", globalMetadataSource: config.streamers.map(({ id }) =>
@@ -212,7 +226,7 @@ describe("Volna", () => {
 	test("reports metadata failure when every selected Volna server fails without a provider fallback", async () => {
 		let config = configure("spotify");
 
-		config = upsertStreamer(config, { name: "Second", kind: "volna", baseUrl: "https://second.example", trustSpotify: true });
+		config = upsertStreamer(config, { name: "Second", kind: "volna", baseUrl: "https://second.example", trustCredentials: true });
 		config = saveProvider(config, {
 			id: "spotify", enabled: true, proxy: "direct", metadataSource: config.streamers.map(({ id }) =>
 				id)

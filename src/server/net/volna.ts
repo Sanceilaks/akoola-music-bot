@@ -160,7 +160,7 @@ const requestMedia = async (
 	}
 
 	requireSpotifyCredentials(source.config);
-	assertVolnaTrust(server, proxy, "spotify");
+	assertVolnaTrust(server, proxy);
 
 	const { auth } = spotifyConnection(source.config);
 	let retried = false;

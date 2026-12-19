@@ -20,7 +20,7 @@ const configured = (): StoredConfig => {
 	config.ytDlpCookies = "# Netscape HTTP Cookie File\n.example.test\tTRUE\t/\tTRUE\t0\tsession\tprivate-cookie\n";
 	config.proxies = [{ id: "proxy", name: "Proxy", url: "http://proxy.example:8080/", username: "private-proxy-user", password: "private-proxy-password" }];
 	config.globalProxy = "proxy";
-	config.streamers = [{ id: "volna", name: "Volna", baseUrl: "https://volna.example/", headers: [{ name: "Authorization", value: "private-header-value" }], kind: "volna", proxy: "inherit", trustYandex: true, trustSpotify: true }];
+	config.streamers = [{ id: "volna", name: "Volna", baseUrl: "https://volna.example/", headers: [{ name: "Authorization", value: "private-header-value" }], kind: "volna", proxy: "inherit", trustCredentials: true }];
 	config.globalMetadataSource = ["volna"];
 	config.providers.youtube.streaming = [{ id: "route", mode: "volna", streamerId: "volna", proxy: "inherit-instance" }];
 	config.usque.username = "private-usque-user";
@@ -153,7 +153,7 @@ describe("settings backup files", () => {
 	test("URL query credentials are encrypted or omitted along with other secrets", async () => {
 		const config = configured();
 
-		config.streamers.push({ id: "ydls", name: "YDLS", baseUrl: "https://ydls.example/stream?key=private-url-key#private-fragment", headers: [], kind: "ydls", proxy: "direct", trustYandex: false, trustSpotify: false });
+		config.streamers.push({ id: "ydls", name: "YDLS", baseUrl: "https://ydls.example/stream?key=private-url-key#private-fragment", headers: [], kind: "ydls", proxy: "direct", trustCredentials: false });
 
 		const exported = await exportSettings(config, false);
 
