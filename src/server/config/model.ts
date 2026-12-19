@@ -809,6 +809,10 @@ const assertVolnaTrust = (streamer: StoredStreamer, proxy: EffectiveProxy): void
 		throw userError("admin.volnaTrustRequired");
 };
 
+const needsVolnaTrust = (providerId: MusicProviderId, provider: StoredProvider): boolean =>
+	(providerId === "yandex" || providerId === "spotify")
+	&& (provider.metadataSource !== "inherit" || providerAvailable(providerId, provider));
+
 const resolveEntryProxy = (
 	config: StoredConfig,
 	provider: MusicProviderId,
@@ -1042,7 +1046,7 @@ const assertProxyRefs = (config: StoredConfig): void => {
 		for (const id of resolveMetadataStreamerIds(config, providerId)) {
 			const streamer = findStreamer(config, id, "volna");
 
-			if (providerId === "yandex" && (provider.metadataSource !== "inherit" || (provider.enabled && provider.token.trim())))
+			if (needsVolnaTrust(providerId, provider))
 				assertVolnaTrust(streamer, resolveInstanceProxy(config, streamer, "metadata"));
 		}
 
@@ -1069,7 +1073,7 @@ const assertProxyRefs = (config: StoredConfig): void => {
 			if (entry.mode === "ydls" || entry.mode === "volna") {
 				const streamer = findStreamer(config, entry.streamerId, entry.mode);
 
-				if (providerId === "yandex" && (provider.streaming !== null || provider.metadataSource !== "inherit" || (provider.enabled && provider.token.trim())))
+				if (needsVolnaTrust(providerId, provider) || ((providerId === "yandex" || providerId === "spotify") && provider.streaming !== null))
 					assertVolnaTrust(streamer, resolveEntryProxy(config, providerId, entry));
 			}
 		}

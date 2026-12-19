@@ -100,4 +100,26 @@ describe("metadata source selection", () => {
 		expect(() =>
 			saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: ids })).not.toThrow();
 	});
+
+	test("requires Spotify credential permission on every inherited server that can receive the token", () => {
+		let config = upsertStreamer(defaultConfig(), { kind: "volna", name: "Trusted", baseUrl: "https://trusted.example", trustCredentials: true });
+
+		config = upsertStreamer(config, { kind: "volna", name: "Untrusted", baseUrl: "https://untrusted.example" });
+		config = saveProvider(config, {
+			id: "spotify", enabled: true, proxy: "inherit", clientId: "spotify-client", clientSecret: "spotify-secret"
+		});
+
+		const ids = config.streamers.map(({ id }) =>
+			id);
+
+		expect(() =>
+			saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: ids }))
+			.toThrow(/admin\.volnaTrustRequired/);
+		config = saveProvider(config, { id: "spotify", enabled: true, proxy: "inherit", metadataSource: "provider" });
+		expect(() =>
+			saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: ids })).not.toThrow();
+		expect(() =>
+			saveProvider(config, { id: "spotify", enabled: true, proxy: "inherit", metadataSource: ids }))
+			.toThrow(/admin\.volnaTrustRequired/);
+	});
 });

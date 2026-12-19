@@ -24,7 +24,7 @@ SoundCloud profile links such as `https://soundcloud.com/<profile>` and explicit
 
 Set the OAuth token under **Sources → Yandex** and enable **Allow credential forwarding** on the Volna connection. Select the connection for Yandex metadata, streaming, or both. Akoola adds `X-Yandex-Music-Token` only on Yandex metadata and stream requests to that connection. Native Yandex requests continue to use `Authorization: OAuth …` at `https://api.music.yandex.net`.
 
-Keep the token on the Yandex provider. The health check does not send it, and Akoola does not follow Volna redirects. HTTP loopback is allowed only when the actual metadata or streaming request is direct. A named proxy on either request, including an inherited Streaming Proxy, requires HTTPS. Every selected Volna server needs credential forwarding permission when an enabled Yandex source with a saved token inherits the selection; choose **Provider Default** for Yandex to keep its native route. To move a connection to another host or port, create a new connection and reselect it in General or Sources.
+Keep the token on the Yandex provider. The health check does not send it, and Akoola does not follow Volna redirects. HTTP loopback is allowed only when the actual metadata or streaming request is direct. A named proxy on either request, including an inherited Streaming Proxy, requires HTTPS. Every selected Volna server needs credential forwarding permission when an enabled Yandex source with a saved token, or an enabled Spotify source with a client ID and secret, inherits the selection; choose **Provider Default** for that source to keep its native route. To move a connection to another host or port, create a new connection and reselect it in General or Sources.
 
 ## Spotify
 
