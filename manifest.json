@@ -5,5 +5,5 @@
   "description": "Multi-source music playback for Sharkord voice channels.",
   "logo": "https://raw.githubusercontent.com/Sanceilaks/akoola-music-bot/master/docs/174x156.png",
   "sdkVersion": 2,
-  "version": "0.1.24"
+  "version": "0.1.25"
 }
