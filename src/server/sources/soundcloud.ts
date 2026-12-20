@@ -381,4 +381,4 @@ const soundcloudSource: MusicSource = {
 	}
 };
 
-export { claimsSoundCloud, expandShortUrl, soundcloudSource, tracksFromMetadata };
+export { claimsSoundCloud, expandShortUrl, profileLikesUrl, soundcloudSource, tracksFromMetadata };

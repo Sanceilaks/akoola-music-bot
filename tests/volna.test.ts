@@ -323,14 +323,19 @@ describe("Volna", () => {
 			mapVolnaMetadata({ id: "10", source: "youtube" }, "soundcloud", soundcloudUrl)).toThrow(/volna\.metadataInvalid/);
 	});
 
-	test("routes supported album URLs while leaving text queries, browse albums, and other collections off the metadata path", () => {
+	test("routes supported album URLs while leaving text queries and unsupported collections off the metadata path", () => {
 		expect(volnaMetadataUrl("youtube", "https://youtu.be/Video?list=PLabc")).toBe("https://www.youtube.com/playlist?list=PLabc");
 		expect(volnaMetadataUrl("youtube", "https://music.youtube.com/playlist?list=OLAK5uy_album")).toBe("https://www.youtube.com/playlist?list=OLAK5uy_album");
+		expect(volnaMetadataUrl("youtube", "https://music.youtube.com/browse/MPREb_album")).toBe("https://music.youtube.com/browse/MPREb_album");
+		expect(volnaMetadataUrl("youtube", "https://www.youtube.com/browse/VLOLAK5uy_album")).toBe("https://www.youtube.com/browse/VLOLAK5uy_album");
 		expect(volnaMetadataUrl("youtube", "https://music.youtube.com/browse/MPRE_album")).toBeNull();
+		expect(volnaMetadataUrl("youtube", "https://music.youtube.com/browse/UC1a8OFewdjuLq6KlF8M_8Ng")).toBeNull();
 		expect(volnaMetadataUrl("yandex", "https://music.yandex.ru/users/test/playlists/300")).toEndWith("/users/test/playlists/300");
 		expect(volnaMetadataUrl("yandex", "https://music.yandex.ru/album/11")).toBe("https://music.yandex.ru/album/11");
 		expect(volnaMetadataUrl("yandex", "https://music.yandex.ru/playlists/uuid")).toBeNull();
-		expect(volnaMetadataUrl("soundcloud", "https://soundcloud.com/artist/likes")).toBeNull();
+		expect(volnaMetadataUrl("soundcloud", "https://soundcloud.com/artist/likes")).toBe("https://soundcloud.com/artist/likes");
+		expect(volnaMetadataUrl("soundcloud", "https://soundcloud.com/artist")).toBe("https://soundcloud.com/artist/likes");
+		expect(volnaMetadataUrl("soundcloud", "https://soundcloud.com/artist/tracks")).toBeNull();
 		expect(volnaMetadataUrl("spotify", "text search")).toBeNull();
 		expect(volnaMetadataUrl("spotify", "spotify:album:Album123")).toBe("https://open.spotify.com/album/Album123");
 		expect(volnaMetadataUrl("spotify", "spotify:track:Spotify123")).toBe(sourceUrl);
