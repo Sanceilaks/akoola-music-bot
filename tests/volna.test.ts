@@ -323,7 +323,7 @@ describe("Volna", () => {
 			mapVolnaMetadata({ id: "10", source: "youtube" }, "soundcloud", soundcloudUrl)).toThrow(/volna\.metadataInvalid/);
 	});
 
-	test("routes supported album URLs while leaving search, browse albums, and other collections native", () => {
+	test("routes supported album URLs while leaving text queries, browse albums, and other collections off the metadata path", () => {
 		expect(volnaMetadataUrl("youtube", "https://youtu.be/Video?list=PLabc")).toBe("https://www.youtube.com/playlist?list=PLabc");
 		expect(volnaMetadataUrl("youtube", "https://music.youtube.com/playlist?list=OLAK5uy_album")).toBe("https://www.youtube.com/playlist?list=OLAK5uy_album");
 		expect(volnaMetadataUrl("youtube", "https://music.youtube.com/browse/MPRE_album")).toBeNull();

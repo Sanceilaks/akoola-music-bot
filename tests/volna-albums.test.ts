@@ -32,7 +32,7 @@ const configured = (provider: MusicSourceId) => {
 };
 
 describe("Volna album metadata", () => {
-	test("normalizes album links and keeps text search and YouTube Music browse links native", () => {
+	test("normalizes album links and keeps text queries and YouTube Music browse links off the metadata path", () => {
 		expect(volnaMetadataUrl("spotify", "https://open.spotify.com/intl-de/embed/album/Album123?si=tracking"))
 			.toBe("https://open.spotify.com/album/Album123");
 		expect(volnaMetadataUrl("spotify", "spotify:album:Album123")).toBe("https://open.spotify.com/album/Album123");

@@ -13,7 +13,7 @@ import { spotifySource } from "./spotify";
 import { soundcloudSource } from "./soundcloud";
 import { yandexSource } from "./yandex";
 import { youtubeSource } from "./youtube";
-import { resolveWithVolna, volnaMetadataUrl } from "./volna";
+import { resolveWithVolna, searchWithVolna, volnaMetadataUrl } from "./volna";
 
 const sources: MusicSource[] = [youtubeSource, spotifySource, soundcloudSource, yandexSource];
 
@@ -84,11 +84,13 @@ const searchMusic = async (
 		candidate.id === id)!;
 
 	const limit = runtime.config.searchResultLimit;
+	const connections = resolveMetadataStreamerIds(runtime.config, id);
 
-	// Provider searches are native; Volna only accepts supported media URLs.
 	signal.throwIfAborted();
 
-	const { tracks } = await source.resolve(trimmed, runtime, limit, signal);
+	const tracks = connections.length
+		? await searchWithVolna(runtime.config, id, trimmed, limit, connections, signal)
+		: (await source.resolve(trimmed, runtime, limit, signal)).tracks;
 
 	signal.throwIfAborted();
 
