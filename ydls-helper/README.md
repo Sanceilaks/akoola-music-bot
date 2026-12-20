@@ -54,7 +54,7 @@ services:
 
 `bgutil-provider` is the hostname the wrapper passes to yt-dlp (`http://bgutil-provider:4416`). The plugin directory is yt-dlp's plugin dir. The image runs as uid 65534 (`nobody`), so `cookies/` and `cache/` must be writable by that user. The jar is `cookies/cookies.txt`, mode `660`. The wrapper also creates `cookies.txt.lock` and short-lived `.merge.*` files in that directory.
 
-Optional environment, both with defaults:
+Optional environment:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |

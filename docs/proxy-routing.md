@@ -22,7 +22,7 @@ flowchart TD
   G --> P
 ```
 
-Selected Volna metadata servers race track, supported album, and playlist requests in parallel. Each uses its own instance proxy. The first valid mapped result wins, and losing requests and bodies are cancelled. YDLS does not resolve metadata.
+Selected Volna servers race track, album, playlist, and search requests in parallel. Each uses its own instance proxy. The first valid mapped result wins, and losing requests and bodies are cancelled. YDLS does not resolve metadata or search.
 
 ## Streaming entries
 
@@ -58,4 +58,4 @@ Direct ends the selected chain. The resolver never switches between inheritance 
 
 The saved connection's Test button checks instance defaults. YDLS probes its streaming route. Volna checks `/healthz` through both its metadata and streaming routes, with separate results if the effective routes differ. Identical routes share one request labeled for both purposes. A failed route does not hide another route's result. Custom connection headers are sent, but provider tokens are never included in health checks. Proxy endpoints and header values stay server-side.
 
-Streaming entry overrides are evaluated during playback and can be investigated through Diagnostic. Effective labels on saved instances show their metadata and streaming defaults; entries show their resolved audio route. Credential forwarding for all sources shares one permission per Volna instance and requires HTTPS or a genuinely direct loopback HTTP request, including after resolving inheritance.
+Streaming entry overrides are evaluated during playback and can be investigated through Diagnostic. Effective labels on saved instances show their metadata and streaming defaults; entries show their resolved audio route. Credential forwarding is described in [Configure Volna](volna.md).

@@ -30,9 +30,9 @@
 
 A Sharkord plugin that plays YouTube, Spotify metadata, SoundCloud, and Yandex Music into a voice channel. Plugin SDK v2.
 
-The plugin can use [Volna](docs/volna.md) for track and playlist metadata and audio across all four providers. Existing installations keep their default routes until an administrator selects Volna.
+The plugin can use [Volna](docs/volna.md) for search, metadata, and audio across all four providers. Existing installations keep their default routes until an administrator selects Volna.
 
-Configuration lives in Sharkord plugin storage. Administrators edit it from General, Sources, Proxies, YDLS, and Volna.
+Configuration lives in Sharkord plugin storage. Administrators edit it from General, Sources, Proxies, YDLS, Volna, Backup, and Diagnostic.
 
 ## At a glance
 
@@ -43,7 +43,7 @@ Configuration lives in Sharkord plugin storage. Administrators edit it from Gene
 | SoundCloud | Local yt-dlp | Raw link, local yt-dlp, YDLS, Volna |
 | Yandex Music | ya-music-api-ts-lib | Native Raw link, trusted Volna |
 
-The plugin includes a per-channel queue, playback controls, independent metadata and artwork proxy settings, concurrent streaming candidates, optional Usque/WARP integration, and English/Russian localization.
+The plugin includes a per-channel queue, playback controls, independent metadata, artwork, and streaming proxy settings, concurrent streaming candidates, optional Usque/WARP integration, and English/Russian localization.
 
 For a new installation, start with [Install](#install) and [Development](#development) for the Sharkord SDK links, then configure the sources you want to enable in the plugin settings.
 
@@ -58,12 +58,14 @@ A text query uses the provider selected in the player. A recognized URL uses the
 
 ## Administration
 
-Open the plugin in server settings. The tabs are General, Sources, Proxies, YDLS, Volna, and Diagnostic. They are visible to people who can manage plugins, and every change is checked again on the server with `MANAGE_PLUGINS`.
+Open the plugin in server settings. The tabs are General, Sources, Proxies, YDLS, Volna, Backup, and Diagnostic. They are visible to people who can manage plugins, and every change is checked again on the server with `MANAGE_PLUGINS`.
 
-- **General.** Opus bitrate, default `128k`. The Proxy section has Metadata Source (Provider Default or a saved Volna server), Metadata Proxy (default Direct), and Artwork Proxy (default Disabled) selectors. Metadata Proxy applies to both provider and Volna requests and may be unnecessary when Volna is reachable directly. Set Volna's streaming proxy separately on each streaming entry. The optional Usque section appears here after it is installed.
-- **Proxies.** Named HTTP and HTTPS proxies, including authenticated HTTPS CONNECT, and SOCKS5. Provider, Volna, and YDLS requests use HTTP and HTTPS through Bun's fetch. Bun cannot use SOCKS, so SOCKS5 is available only for local yt-dlp, which receives `--proxy`. Metadata, Volna, and YDLS accept HTTP or HTTPS proxies. Proxy endpoints, usernames, and passwords stay on the server; the admin interface shows the name and protocol. A blank password field keeps the saved password. Clearing it is a separate checkbox. A proxy that is still referenced cannot be deleted.
-- **YDLS and Volna.** Separate tabs for named server connections with optional path prefixes and write-only custom headers. The Volna tab follows YDLS. A Volna connection also has a credential forwarding setting and a direct health check. See [Configure Volna](docs/volna.md).
-- **Sources.** Enable a provider, choose Metadata Source above Metadata Proxy, pick an artwork proxy, and set credentials. Metadata Source offers Inherit, Provider Default, and saved Volna servers. Metadata Proxy applies to provider and Volna metadata requests, inherits the global proxy by default, and may be unnecessary when Volna is reachable directly. Volna's streaming proxy is configured separately. Each artwork setting defaults to Inherit. YouTube needs no Google API key. SoundCloud needs no API key. Spotify's native metadata backend needs a client ID and client secret. Yandex needs the OAuth token. Volna and YDLS streaming entries each select a saved connection and default to Direct without proxy inheritance.
+- **General.** Opus bitrate, default `128k`. Metadata Source, Metadata Proxy, Artwork Proxy, and Streaming Proxy live here. The optional Usque section appears after it is installed. Settings import and export are on **Backup**. See [Settings backups](docs/settings-backup.md).
+- **Proxies.** Named HTTP, HTTPS, and SOCKS5 proxies. SOCKS5 is only for local yt-dlp. See [Proxy routing](docs/proxy-routing.md).
+- **YDLS and Volna.** Named server connections with optional path prefixes and write-only custom headers. The Volna tab follows YDLS. See [Configure Volna](docs/volna.md).
+- **Sources.** Enable a provider, choose Metadata Source, pick proxies, and set credentials. YouTube and SoundCloud need no API key. Spotify needs a client ID and client secret. Yandex needs the OAuth token.
+
+Secrets stay on the server. Ordinary users only learn which providers are available.
 
 ## Optional Usque (Cloudflare WARP)
 
@@ -77,52 +79,19 @@ The section shows installed version, local registration, process state, and the 
 
 **Add WARP to Proxies** creates or synchronizes one managed entry named `WARP` using the local endpoint and authentication; duplicate names are rejected case-insensitively. Ordinary proxy-reference rules still protect it. **Uninstall** first removes the managed WARP proxy through those same safeguards, stops the process, and deletes the binary. It keeps the local WARP registration and its credentials unless Unregister was used separately.
 
-An empty streaming list is not implied. If the list has never been saved, the provider uses one default entry: Raw link with the inherited proxy for Yandex and SoundCloud, or local yt-dlp with the inherited proxy for YouTube and Spotify. Saving a list replaces that default. The plugin does not add a silent extra direct candidate.
-
-Streaming entries run at the same time. The first one that produces real audio wins, and the others are cancelled. A successful HTTP status or a spawned process is not enough. HTML, JSON, and empty bodies lose. Skip, stop, seek, and unload cancel the race. One track never opens two RTP streams.
-
-Secrets are not returned to the client, written into player state, or logged. `ctx.storage` is server storage, not an encrypted vault. Ordinary users only learn which providers are available.
-
 ## Proxy inheritance
 
-Default metadata and provider API requests:
-
-`provider proxy → global proxy → direct`
-
-Local yt-dlp and Raw link:
-
-`streaming proxy → provider proxy → global proxy → direct`
-
-Remote YDLS:
-
-`streaming proxy → direct`
-
-Volna metadata uses Metadata Proxy (source → global → direct). Each Volna streaming entry has a separate proxy, defaulting to Direct. Health checks connect directly; use Diagnostic to investigate configured routes.
-
-Raw link uses the resolved proxy for both audio URL resolution and audio retrieval. It accepts only HTTP and HTTPS proxies, including inherited ones. YDLS does not inherit the provider or global proxy. Direct always means direct, and a named streaming proxy overrides inheritance. A missing proxy id is rejected. Old Yandex streaming modes migrate to Raw link while preserving their saved proxy choices; an unsaved default continues to inherit dynamically.
-
-Artwork uses its own settings: `source artwork proxy → global artwork proxy`. Disabled returns the original CDN URL for the client to fetch. Direct and a selected HTTP or HTTPS proxy return an opaque URL on Sharkord's plugin HTTP route for both the player thumbnail and External Stream banner. Direct fetches on the server with no upstream proxy. Artwork never inherits the metadata proxy. The default global setting is Disabled, and every source defaults to Inherit, so existing installations keep their current behavior. A referenced artwork proxy cannot be deleted.
-
-The artwork route accepts only server-generated IDs. It fetches HTTPS images from the selected provider's CDN allowlist and checks every redirect. It accepts JPEG, PNG, WebP, GIF, and AVIF up to 4 MiB. The server keeps at most 256 artwork IDs and 32 MiB of image data, caches images for ten minutes, and shares concurrent requests for the same image. Failed artwork requests do not start a direct fallback fetch.
-
-Direct mode sets Bun's `proxy: false`, so environment proxies are not used. The proxy is applied per request. It is not a process-wide setting. Local yt-dlp gets the proxy on its own `--proxy` argument. Its environment does not inherit the process proxy variables. Remote YDLS uses the same HTTP transport as provider requests.
+Metadata, artwork, and streaming proxies are independent. Chains, Volna instance routes, and SOCKS5 limits are in [Proxy routing](docs/proxy-routing.md).
 
 ## Yandex token and hosts
 
-The client is [`ya-music-api-ts-lib`](https://github.com/Stmol/yandex-music-api-ts-lib) 1.2.0.
-
-- The only host in that library is `https://api.music.yandex.net`.
-- The native path sends `Authorization: OAuth …` to that host. An explicitly trusted Volna connection receives the same token in `X-Yandex-Music-Token` for Yandex metadata or streaming.
-- HTTP logging is off.
-- After `download-info`, track files must be `https` on `yandex.ru`, `yandex.com`, `yandex.net`, `yandex.kz`, `yandex.by`, `yandex.uz`, or `yandex.ua`, including subdomains. The token is not sent to the CDN.
+The client is [`ya-music-api-ts-lib`](https://github.com/Stmol/yandex-music-api-ts-lib) 1.2.0. Native requests go only to `https://api.music.yandex.net`. Track files must be `https` on a Yandex host; the token is not sent to the CDN. Volna token rules are in [Configure Volna](docs/volna.md).
 
 Create a token with the public Yandex Music client (there is no separate client secret):
 
 `https://oauth.yandex.ru/authorize?response_type=token&client_id=23cabbbdc6cd418abb4b39c32c41195d`
 
 Paste the `access_token` value only. Without Yandex Plus the API often returns a 30 second preview. The player marks that preview.
-
-`tests/library-hosts.test.ts` checks the installed package.
 
 ## Install
 
@@ -132,7 +101,7 @@ Build the plugin and put the `akoola-music-bot` directory in Sharkord's plugin d
 
 `SHARKORD_PLUGINS_PATH` in `.env` makes `bun run build` copy the build there.
 
-On first launch the plugin downloads ffmpeg into its data directory (`plugin-data/akoola-music-bot/bin`) from [plugin-binaries](https://github.com/diogomartino/plugin-binaries/releases/latest). YouTube and Spotify local streaming also need `yt-dlp` on `PATH`. SoundCloud's default metadata backend needs local `yt-dlp`. Remote streaming requires a configured Volna or YDLS connection. Usque is optional and is downloaded only from its Commands button. The Rust helper in `ydls-helper/` is not called by the plugin.
+On first launch the plugin downloads ffmpeg into its data directory (`plugin-data/akoola-music-bot/bin`) from [plugin-binaries](https://github.com/diogomartino/plugin-binaries/releases/latest). YouTube and Spotify local streaming, and SoundCloud's default metadata backend, need `yt-dlp`. The plugin uses a copy in that same `bin` directory when present, otherwise `yt-dlp` on `PATH`. `/update-yt-dlp` downloads a copy into `bin`. Remote streaming requires a configured Volna or YDLS connection. Usque is optional and is downloaded only from its Commands button. The Rust helper in `ydls-helper/` is not called by the plugin.
 
 ## Player
 
@@ -146,9 +115,9 @@ Stop clears that channel's queue. Skip moves forward. Seek restarts ffmpeg on th
 
 ## Permissions
 
-Player actions require `JOIN_VOICE_CHANNELS`. The server checks that on every call. Administration requires `MANAGE_PLUGINS` on the action and a second `userCan` check.
+Player actions require `JOIN_VOICE_CHANNELS`. The server checks that on every call. Administration requires `MANAGE_PLUGINS` on the action and a second `userCan` check. Backup export, preview, and import also require the current server owner. See [Settings backups](docs/settings-backup.md).
 
-`/update-ffmpeg` requires `MANAGE_PLUGINS`.
+`/update-ffmpeg`, `/update-yt-dlp`, and `/update-usque` require `MANAGE_PLUGINS`.
 
 ## Localization
 

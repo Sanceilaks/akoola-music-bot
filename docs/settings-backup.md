@@ -1,13 +1,11 @@
 # Settings backups
 
-Open the plugin's **Backup** tab in the server administration interface. Only the
-current server owner can export, preview or apply a backup. The server checks the
-owner role for each operation; permission to manage plugins alone is insufficient.
+Open the plugin's **Backup** tab. Only the current server owner can export, preview, or apply a backup. Plugin-manage permission is not enough.
 
 ## Export
 
 The default download is `akoola-settings-YYYY-MM-DD.json.gz`: versioned JSON
-compressed with gzip. It includes General and Search settings, proxy and server
+compressed with gzip. It includes General settings, proxy and server
 connections, provider settings, metadata selections, streaming entries and Usque
 settings. It excludes tokens, cookies, passwords, proxy usernames, connection
 headers, and query strings/fragments in connection URLs.
