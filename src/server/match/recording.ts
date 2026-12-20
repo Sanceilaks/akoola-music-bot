@@ -133,6 +133,63 @@ const durationScore = (
 	return Math.max(0, 1 - Math.abs(requested - candidate) / 15);
 };
 
+const SCRIPT_FAMILIES: readonly [string, RegExp][] = [
+	["latin", /\p{Script=Latin}/u],
+	["cyrillic", /\p{Script=Cyrillic}/u],
+	["greek", /\p{Script=Greek}/u],
+	["cjk", /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u],
+	["hangul", /\p{Script=Hangul}/u],
+	["arabic", /\p{Script=Arabic}/u],
+	["hebrew", /\p{Script=Hebrew}/u],
+	["thai", /\p{Script=Thai}/u],
+	["devanagari", /\p{Script=Devanagari}/u]
+];
+
+const scriptFamilies = (value: string): Set<string> => {
+	const families = new Set<string>();
+
+	for (const [name, pattern] of SCRIPT_FAMILIES)
+		if (pattern.test(value))
+			families.add(name);
+
+	return families;
+};
+
+const artistsComparable = (left: string, right: string): boolean => {
+	if (!normalize(left) || !normalize(right))
+		return true;
+
+	const leftScripts = scriptFamilies(left);
+	const rightScripts = scriptFamilies(right);
+
+	if (leftScripts.size === 0 || rightScripts.size === 0)
+		return true;
+
+	return [...leftScripts].some((script) =>
+		rightScripts.has(script));
+};
+
+const artistScore = (
+	requested: Recording,
+	candidate: Recording,
+	title: number
+): number => {
+	const left = requested.artists.join(" ");
+	const right = candidate.artists.join(" ");
+	const compared = similarity(left, right);
+
+	if (artistsComparable(left, right) || title < 0.95)
+		return compared;
+
+	if (requested.durationSeconds === null || candidate.durationSeconds === null)
+		return compared;
+
+	if (Math.abs(requested.durationSeconds - candidate.durationSeconds) > 5)
+		return compared;
+
+	return Math.max(compared, 0.5);
+};
+
 const scoreRecording = (
 	requested: Recording,
 	candidate: Recording
@@ -152,11 +209,7 @@ const scoreRecording = (
 		return null;
 
 	const title = similarity(coreTitle(requested.title), coreTitle(candidate.title));
-
-	const artist = similarity(
-		requested.artists.join(" "),
-		candidate.artists.join(" ")
-	);
+	const artist = artistScore(requested, candidate, title);
 
 	const album
 		= requested.album && candidate.album

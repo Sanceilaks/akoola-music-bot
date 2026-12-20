@@ -69,6 +69,52 @@ describe("recording match", () => {
 		).toBe(0);
 	});
 
+	test("accepts an exact title when the artist is credited in another script", () => {
+		const requested = song({
+			title: "Be The Adam and Eve Of This Stone World",
+			artists: ["Hiroaki Tsutsumi"],
+			durationSeconds: 148.186,
+			album: null
+		});
+
+		expect(
+			pickMatch(requested, [
+				{
+					...requested,
+					artists: ["堤 博明"],
+					durationSeconds: 149
+				}
+			])
+		).toBe(0);
+	});
+
+	test("still rejects a same-script artist mismatch", () => {
+		expect(
+			pickMatch(song({ album: null }), [
+				song({ artists: ["Someone Else"], album: null })
+			])
+		).toBeNull();
+	});
+
+	test("does not ignore a cross-script artist when the duration is farther apart", () => {
+		const requested = song({
+			title: "Be The Adam and Eve Of This Stone World",
+			artists: ["Hiroaki Tsutsumi"],
+			durationSeconds: 148,
+			album: null
+		});
+
+		expect(
+			pickMatch(requested, [
+				{
+					...requested,
+					artists: ["堤 博明"],
+					durationSeconds: 156
+				}
+			])
+		).toBeNull();
+	});
+
 	test("tolerates spelling differences in artist names", () => {
 		const requested = song({
 			title: "HIGHSCHOOL OF THE DEAD",
