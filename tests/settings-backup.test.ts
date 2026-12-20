@@ -199,6 +199,40 @@ describe("settings backup files", () => {
 		await expect(readSettingsBackup(gzipSync(Buffer.alloc(2 * 1024 * 1024, 65)).toString("base64"))).rejects.toThrow(/backup.invalid/);
 	});
 
+	test("legacy trustYandex backups with mixed Spotify Volna and YDLS routes still import", async () => {
+		const config = configured();
+
+		config.streamers.push({
+			id: "ydls", name: "YDLS", baseUrl: "https://ydls.example/", headers: [], kind: "ydls", proxy: "direct", trustCredentials: false
+		});
+		config.providers.spotify.streaming = [
+			{ id: "spotify-volna", mode: "volna", proxy: "inherit-instance", streamerId: "volna" },
+			{ id: "spotify-ydls", mode: "ydls", proxy: "inherit-instance", streamerId: "ydls" }
+		];
+		config.providers.yandex.streaming = [
+			{ id: "yandex-volna", mode: "volna", proxy: "inherit-instance", streamerId: "volna" },
+			{ id: "yandex-raw", mode: "raw-link", proxy: "inherit-service", streamerId: null }
+		];
+
+		const exported = await exportSettings(config, false);
+
+		const legacy = editArchive(exported.data, (value) => {
+			for (const streamer of (value.config as { streamers: Array<Record<string, unknown>> }).streamers) {
+				streamer.trustYandex = streamer.trustCredentials === true;
+				delete streamer.trustCredentials;
+			}
+		});
+
+		const imported = await readSettingsBackup(legacy);
+
+		expect(imported.config.streamers.find((streamer) =>
+			streamer.id === "volna")?.trustCredentials).toBe(true);
+		expect(imported.config.providers.spotify.streaming?.map((entry) =>
+			entry.mode)).toEqual(["volna", "ydls"]);
+		expect(() =>
+			saveProvider(imported.config, { id: "youtube", enabled: true, proxy: "inherit" })).not.toThrow();
+	});
+
 	test("legacy trustYandex backups import as trustCredentials", async () => {
 		const exported = await exportSettings(configured(), false);
 

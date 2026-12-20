@@ -375,3 +375,52 @@ test("the Spotify token endpoint uses the source Metadata Proxy even when Volna 
 		proxy.close();
 	}
 });
+
+test("Spotify and Yandex can keep YDLS or raw-link rows beside a trusted Volna stream", () => {
+	let config = upsertStreamer(defaultConfig(), {
+		kind: "volna", name: "Trusted", baseUrl: "https://volna.example", trustCredentials: true
+	});
+
+	config = upsertStreamer(config, { kind: "ydls", name: "YDLS", baseUrl: "https://ydls.example" });
+
+	const volna = config.streamers.find((streamer) =>
+		streamer.kind === "volna")!;
+
+	const ydls = config.streamers.find((streamer) =>
+		streamer.kind === "ydls")!;
+
+	config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: [volna.id] });
+	config = saveProvider(config, {
+		id: "spotify", enabled: true, proxy: "direct", clientId: "spotify-client", clientSecret: "spotify-secret",
+		streaming: [
+			{ id: "spotify-volna", mode: "volna", proxy: "inherit-instance", streamerId: volna.id },
+			{ id: "spotify-ydls", mode: "ydls", proxy: "inherit-instance", streamerId: ydls.id }
+		]
+	});
+	config = saveProvider(config, {
+		id: "yandex", enabled: true, proxy: "direct", token: "yandex-token",
+		streaming: [
+			{ id: "yandex-volna", mode: "volna", proxy: "inherit-instance", streamerId: volna.id },
+			{ id: "yandex-raw", mode: "raw-link", proxy: "inherit-service", streamerId: null }
+		]
+	});
+
+	expect(() =>
+		saveProvider(config, { id: "youtube", enabled: true, proxy: "inherit" })).not.toThrow();
+	expect(() =>
+		saveProvider(config, {
+			id: "spotify", enabled: true, proxy: "direct",
+			streaming: [{ id: "spotify-ydls", mode: "ydls", proxy: "inherit-instance", streamerId: ydls.id }]
+		})).not.toThrow();
+
+	config.streamers.find((streamer) =>
+		streamer.id === volna.id)!.trustCredentials = false;
+	expect(() =>
+		saveProvider(config, {
+			id: "spotify", enabled: true, proxy: "direct",
+			streaming: [
+				{ id: "spotify-volna", mode: "volna", proxy: "inherit-instance", streamerId: volna.id },
+				{ id: "spotify-ydls", mode: "ydls", proxy: "inherit-instance", streamerId: ydls.id }
+			]
+		})).toThrow(/admin\.volnaTrustRequired/);
+});

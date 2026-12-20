@@ -1078,7 +1078,7 @@ const assertProxyRefs = (config: StoredConfig): void => {
 			if (entry.mode === "ydls" || entry.mode === "volna") {
 				const streamer = findStreamer(config, entry.streamerId, entry.mode);
 
-				if (needsVolnaTrust(providerId, provider) || ((providerId === "yandex" || providerId === "spotify") && provider.streaming !== null))
+				if (entry.mode === "volna" && (needsVolnaTrust(providerId, provider) || ((providerId === "yandex" || providerId === "spotify") && provider.streaming !== null)))
 					assertVolnaTrust(streamer, resolveEntryProxy(config, providerId, entry));
 			}
 		}
