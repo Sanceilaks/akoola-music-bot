@@ -136,8 +136,12 @@ describe("instance proxy inheritance", () => {
 			streaming: [{ mode: "volna", proxy: "inherit-instance", streamerId: id }]
 		});
 		expect(() =>
-			upsertStreamer(config, { id, name: "Volna", baseUrl: "http://127.0.0.1:8080", proxy: "inherit" }))
+			upsertStreamer(config, { id, name: "Volna", baseUrl: "http://127.0.0.1:8080", proxy: "inherit" })).not.toThrow();
+		config = upsertStreamer(config, { id, name: "Volna", baseUrl: "http://127.0.0.1:8080", proxy: "inherit" });
+		expect(() =>
+			saveProvider(config, { id: "yandex", enabled: true, proxy: "service", token: "listener-secret" }))
 			.toThrow(/admin\.volnaTrustRequired/);
+		config = upsertStreamer(config, { id, name: "Volna", baseUrl: "http://127.0.0.1:8080", proxy: "direct" });
 
 		for (const proxy of ["inherit-service", "inherit-global"])
 			expect(() =>

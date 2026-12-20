@@ -94,8 +94,13 @@ describe("metadata source selection", () => {
 			id);
 
 		expect(() =>
-			saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: ids }))
+			saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: ids })).not.toThrow();
+		config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: ids });
+		expect(() =>
+			saveProvider(config, { id: "yandex", enabled: true, proxy: "inherit" }))
 			.toThrow(/admin\.volnaTrustRequired/);
+		expect(() =>
+			saveProvider(config, { id: "youtube", enabled: true, proxy: "inherit" })).not.toThrow();
 		config = saveProvider(config, { id: "yandex", enabled: true, proxy: "inherit", metadataSource: "provider" });
 		expect(() =>
 			saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: ids })).not.toThrow();
@@ -113,8 +118,13 @@ describe("metadata source selection", () => {
 			id);
 
 		expect(() =>
-			saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: ids }))
+			saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: ids })).not.toThrow();
+		config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: ids });
+		expect(() =>
+			saveProvider(config, { id: "spotify", enabled: true, proxy: "inherit" }))
 			.toThrow(/admin\.volnaTrustRequired/);
+		expect(() =>
+			saveProvider(config, { id: "youtube", enabled: true, proxy: "inherit" })).not.toThrow();
 		config = saveProvider(config, { id: "spotify", enabled: true, proxy: "inherit", metadataSource: "provider" });
 		expect(() =>
 			saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: ids })).not.toThrow();

@@ -258,8 +258,11 @@ describe("Volna metadata and audio routing", () => {
 			saveProvider(config, { id: "yandex", enabled: true, proxy }))
 			.not.toThrow();
 		expect(() =>
-			upsertStreamer(config, { id: streamerId, name: "Gateway", baseUrl: config.streamers[0]!.baseUrl, proxy }))
-			.toThrow(/admin\.volnaTrustRequired/);
+			upsertStreamer(config, { id: streamerId, name: "Gateway", baseUrl: config.streamers[0]!.baseUrl, proxy })).not.toThrow();
+		expect(() =>
+			saveProvider(upsertStreamer(config, { id: streamerId, name: "Gateway", baseUrl: config.streamers[0]!.baseUrl, proxy }), {
+				id: "yandex", enabled: true, proxy: "direct", token: "listener-secret", metadataSource: [streamerId]
+			})).toThrow(/admin\.volnaTrustRequired/);
 		expect(() =>
 			saveProvider(config, {
 				id: "yandex", enabled: true, proxy: "direct",

@@ -389,10 +389,12 @@ describe("config migration and secrets", () => {
 
 		http = saveGeneral(http, { bitrate: "128k", globalProxy: httpId });
 
+		http = upsertProxy(http, { id: httpId, name: "http", url: "socks5://127.0.0.1:1080" });
 		expect(() =>
-			upsertProxy(http, { id: httpId, name: "http", url: "socks5://127.0.0.1:1080" })
+			saveGeneral(http, { bitrate: "128k", globalProxy: httpId })
 		).toThrow(/admin\.proxyTransport/);
-		expect(resolveMetadataProxy(http, "youtube").kind).toBe("proxy");
+		expect(() =>
+			resolveMetadataProxy(http, "youtube")).toThrow(/admin\.proxyTransport/);
 		expect(resolveEntryProxy(ytdlp, "youtube", { id: "e", mode: "ydls", proxy: "direct", streamerId: null }).kind).toBe(
 			"direct"
 		);

@@ -1,4 +1,4 @@
-import { userError } from "../../i18n/text";
+import { userError, userKey } from "../../i18n/text";
 import { DEFAULT_SEARCH_RESULT_LIMIT, MAX_SEARCH_RESULT_LIMIT, isSearchResultLimit } from "../../search";
 import type { GlobalMetadataSource, MetadataSource } from "../../metadata";
 import { isIP } from "node:net";
@@ -580,7 +580,7 @@ const assertBitrate = (bitrate: string): string => {
 	const trimmed = bitrate.trim().toLowerCase();
 
 	if (!BITRATE.test(trimmed))
-		throw userError("admin.invalidBitrate");
+		throw userError("admin.invalidBitrate", { field: "general.bitrate" }, new Error("Bitrate is missing or not in the allowed list"));
 
 	return trimmed;
 };
@@ -805,12 +805,62 @@ const findStreamer = (config: StoredConfig, id: string | null, kind: StreamerKin
 	return streamer;
 };
 
-const assertVolnaTrust = (streamer: StoredStreamer, proxy: EffectiveProxy): void => {
+const proxyLabel = (proxy: EffectiveProxy): string =>
+	proxy.kind === "direct" ? "direct" : `${proxy.name} (${proxy.id})`;
+
+const volnaTrustReason = (streamer: StoredStreamer, proxy: EffectiveProxy): string | null => {
 	const url = assertStreamerUrl(streamer.baseUrl);
 	const local = ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname);
 
-	if (streamer.kind !== "volna" || !streamer.trustCredentials || (url.protocol !== "https:" && !(local && proxy.kind === "direct")))
-		throw userError("admin.volnaTrustRequired");
+	if (streamer.kind !== "volna")
+		return `streamer ${streamer.name} (${streamer.id}) is ${streamer.kind}, not Volna`;
+
+	if (!streamer.trustCredentials)
+		return `credential forwarding is disabled for Volna server ${streamer.name} (${streamer.id}) at ${url.origin}`;
+
+	if (url.protocol !== "https:" && !local)
+		return `Volna server ${streamer.name} (${streamer.id}) uses ${url.protocol}//${url.host}; credential forwarding requires HTTPS or direct HTTP loopback`;
+
+	if (url.protocol !== "https:" && proxy.kind !== "direct")
+		return `Volna server ${streamer.name} (${streamer.id}) is HTTP loopback, but the request proxy is ${proxyLabel(proxy)}`;
+
+	return null;
+};
+
+const assertVolnaTrust = (streamer: StoredStreamer, proxy: EffectiveProxy, field?: string): void => {
+	const reason = volnaTrustReason(streamer, proxy);
+
+	if (reason)
+		throw userError("admin.volnaTrustRequired", field ? { field } : {}, new Error(reason));
+};
+
+type ConfigSection
+	= { kind: "all" }
+		| { kind: "general" }
+		| { kind: "proxy" }
+		| { kind: "streamer"; id: string }
+		| { kind: "provider"; id: MusicProviderId }
+		| { kind: "usque" };
+
+const withSaveField = (field: string, reason: string, work: () => void): void => {
+	try {
+		work();
+	} catch (error) {
+		const key = userKey(error);
+
+		if (!key)
+			throw error;
+
+		const params = error && typeof error === "object" && "userParams" in error
+			? { ...(error as { userParams: Record<string, string | number> }).userParams, field }
+			: { field };
+
+		const cause = error instanceof Error && error.cause instanceof Error
+			? error.cause
+			: new Error(reason);
+
+		throw userError(key, params, cause);
+	}
 };
 
 const needsVolnaTrust = (providerId: MusicProviderId, provider: StoredProvider): boolean =>
@@ -1018,71 +1068,109 @@ const assertSelectable = (config: StoredConfig, id: string, transport: "js" | "a
 		throw userError("admin.proxyTransport");
 };
 
-const assertProxyRefs = (config: StoredConfig): void => {
-	resolveUsqueRegistrationProxy(config);
-
-	if (Array.isArray(config.globalMetadataSource))
-		for (const id of config.globalMetadataSource)
-			findStreamer(config, id, "volna");
-
-	if (config.globalProxy !== "direct")
-		assertSelectable(config, config.globalProxy, "js");
-
-	if (config.globalStreamingProxy !== "direct")
-		assertSelectable(config, config.globalStreamingProxy, "any");
-
-	if (config.globalArtworkProxy !== "disabled" && config.globalArtworkProxy !== "direct")
-		assertSelectable(config, config.globalArtworkProxy, "js");
-
-	for (const streamer of config.streamers) {
+const assertStreamerSection = (config: StoredConfig, streamer: StoredStreamer): void => {
+	withSaveField("streamer.proxy", `Volna/YDLS server ${streamer.name} (${streamer.id}) references an unusable instance proxy`, () => {
 		resolveInstanceProxy(config, streamer, "streaming");
 
-		if (streamer.kind === "volna") {
+		if (streamer.kind === "volna")
 			resolveInstanceProxy(config, streamer, "metadata");
+	});
 
-			if (streamer.trustCredentials)
-				assertVolnaTrust(streamer, { kind: "direct" });
-		}
-	}
+	if (streamer.kind === "volna" && streamer.trustCredentials)
+		assertVolnaTrust(streamer, { kind: "direct" }, "streamer.trustCredentials");
+};
 
-	for (const providerId of PROVIDER_IDS) {
-		const provider = config.providers[providerId];
+const assertProviderSection = (config: StoredConfig, providerId: MusicProviderId): void => {
+	const provider = config.providers[providerId];
 
-		for (const id of resolveMetadataStreamerIds(config, providerId)) {
+	for (const id of resolveMetadataStreamerIds(config, providerId))
+		withSaveField(`${providerId}.metadataSource`, `${providerId} metadata references missing Volna server ${id}`, () => {
 			const streamer = findStreamer(config, id, "volna");
 
 			if (needsVolnaTrust(providerId, provider))
-				assertVolnaTrust(streamer, resolveInstanceProxy(config, streamer, "metadata"));
-		}
+				assertVolnaTrust(streamer, resolveInstanceProxy(config, streamer, "metadata"), `${providerId}.metadataSource`);
+		});
 
-		if (provider.proxy !== "inherit" && provider.proxy !== "direct")
-			assertSelectable(config, provider.proxy, "js");
+	if (provider.proxy !== "inherit" && provider.proxy !== "direct")
+		withSaveField(`${providerId}.proxy`, `${providerId} metadata proxy ${provider.proxy} is missing or cannot be used for HTTP requests`, () =>
+			assertSelectable(config, provider.proxy, "js"));
 
-		if (provider.artworkProxy !== "inherit" && provider.artworkProxy !== "disabled" && provider.artworkProxy !== "direct")
-			assertSelectable(config, provider.artworkProxy, "js");
+	if (provider.artworkProxy !== "inherit" && provider.artworkProxy !== "disabled" && provider.artworkProxy !== "direct")
+		withSaveField(`${providerId}.artworkProxy`, `${providerId} artwork proxy ${provider.artworkProxy} is missing or cannot be used for HTTP requests`, () =>
+			assertSelectable(config, provider.artworkProxy, "js"));
 
-		if (provider.streamingProxy !== "inherit" && provider.streamingProxy !== "direct")
-			assertSelectable(config, provider.streamingProxy, "any");
+	if (provider.streamingProxy !== "inherit" && provider.streamingProxy !== "direct")
+		withSaveField(`${providerId}.streamingProxy`, `${providerId} streaming proxy ${provider.streamingProxy} is missing`, () =>
+			assertSelectable(config, provider.streamingProxy, "any"));
 
-		for (const entry of streamingEntries(config, providerId)) {
-			if (!supportsStreamingMode(providerId, entry.mode))
-				throw userError("admin.modeUnsupported");
+	for (const [index, entry] of streamingEntries(config, providerId).entries()) {
+		if (!supportsStreamingMode(providerId, entry.mode))
+			throw userError("admin.modeUnsupported", { field: `${providerId}.streaming.${index}.mode` }, new Error(`${providerId} streaming row ${index + 1} uses unsupported mode ${entry.mode}`));
 
-			const ref = streamingProxyRef(entry.proxy, entry.mode);
+		const ref = streamingProxyRef(entry.proxy, entry.mode);
 
-			if (!["inherit-instance", "inherit-service", "inherit-global", "direct"].includes(ref))
-				assertSelectable(config, entry.proxy, entry.mode === "yt-dlp" ? "any" : "js");
+		if (!["inherit-instance", "inherit-service", "inherit-global", "direct"].includes(ref))
+			withSaveField(`${providerId}.streaming.${index}.proxy`, `${providerId} streaming row ${index + 1} proxy ${entry.proxy} is missing or incompatible with ${entry.mode}`, () =>
+				assertSelectable(config, entry.proxy, entry.mode === "yt-dlp" ? "any" : "js"));
 
-			resolveEntryProxy(config, providerId, entry);
+		withSaveField(`${providerId}.streaming.${index}.proxy`, `${providerId} streaming row ${index + 1} cannot resolve its ${entry.mode} proxy`, () =>
+			resolveEntryProxy(config, providerId, entry));
 
-			if (entry.mode === "ydls" || entry.mode === "volna") {
-				const streamer = findStreamer(config, entry.streamerId, entry.mode);
+		if (entry.mode === "ydls" || entry.mode === "volna") {
+			const { mode } = entry;
 
-				if (entry.mode === "volna" && (needsVolnaTrust(providerId, provider) || ((providerId === "yandex" || providerId === "spotify") && provider.streaming !== null)))
-					assertVolnaTrust(streamer, resolveEntryProxy(config, providerId, entry));
-			}
+			withSaveField(`${providerId}.streaming.${index}.streamerId`, `${providerId} streaming row ${index + 1} references missing ${mode} server ${entry.streamerId ?? "none"}`, () => {
+				const streamer = findStreamer(config, entry.streamerId, mode);
+
+				if (mode === "volna" && (needsVolnaTrust(providerId, provider) || ((providerId === "yandex" || providerId === "spotify") && provider.streaming !== null)))
+					assertVolnaTrust(streamer, resolveEntryProxy(config, providerId, entry), `${providerId}.streaming.${index}.streamerId`);
+			});
 		}
 	}
+};
+
+const assertProxyRefs = (config: StoredConfig, section: ConfigSection = { kind: "all" }): void => {
+	if (section.kind === "all" || section.kind === "usque")
+		withSaveField("usque.registrationProxy", "Usque registration proxy is missing or cannot be used", () =>
+			resolveUsqueRegistrationProxy(config));
+
+	if (section.kind === "all" || section.kind === "general") {
+		if (Array.isArray(config.globalMetadataSource))
+			for (const id of config.globalMetadataSource)
+				withSaveField("general.globalMetadataSource", `General metadata source references missing Volna server ${id}`, () =>
+					findStreamer(config, id, "volna"));
+
+		if (config.globalProxy !== "direct")
+			withSaveField("general.globalProxy", `General metadata proxy ${config.globalProxy} is missing or cannot be used for HTTP requests`, () =>
+				assertSelectable(config, config.globalProxy, "js"));
+
+		if (config.globalStreamingProxy !== "direct")
+			withSaveField("general.globalStreamingProxy", `General streaming proxy ${config.globalStreamingProxy} is missing`, () =>
+				assertSelectable(config, config.globalStreamingProxy, "any"));
+
+		if (config.globalArtworkProxy !== "disabled" && config.globalArtworkProxy !== "direct")
+			withSaveField("general.globalArtworkProxy", `General artwork proxy ${config.globalArtworkProxy} is missing or cannot be used for HTTP requests`, () =>
+				assertSelectable(config, config.globalArtworkProxy, "js"));
+	}
+
+	if (section.kind === "all")
+		for (const streamer of config.streamers)
+			assertStreamerSection(config, streamer);
+	else if (section.kind === "streamer") {
+		const streamer = config.streamers.find((item) =>
+			item.id === section.id);
+
+		if (!streamer)
+			throw userError("admin.streamerMissing", { field: "streamer.name" }, new Error(`Saved streamer ${section.id} is missing after the update`));
+
+		assertStreamerSection(config, streamer);
+	}
+
+	if (section.kind === "all")
+		for (const providerId of PROVIDER_IDS)
+			assertProviderSection(config, providerId);
+	else if (section.kind === "provider")
+		assertProviderSection(config, section.id);
 };
 
 const keepSecret = (next: string | undefined, clear: boolean | undefined, current: string): string => {
@@ -1132,10 +1220,19 @@ type ProxyInput = {
 
 const upsertProxy = (config: StoredConfig, input: ProxyInput): StoredConfig => {
 	const name = input.name.trim();
-	const url = assertProxyUrl(input.url);
 
 	if (!name)
-		throw userError("admin.proxyName");
+		throw userError("admin.proxyName", { field: "proxy.name" }, new Error("Proxy name is empty"));
+
+	let url: URL;
+
+	try {
+		url = assertProxyUrl(input.url);
+	} catch (error) {
+		const key = userKey(error) ?? "admin.proxyUrl";
+
+		throw userError(key, { field: "proxy.url" }, new Error("Proxy URL is invalid"));
+	}
 
 	const next = normalizeConfig(structuredClone(config));
 	const existing = input.id ? findProxy(next, input.id) : undefined;
@@ -1156,7 +1253,7 @@ const upsertProxy = (config: StoredConfig, input: ProxyInput): StoredConfig => {
 			(proxy.id === stored.id ? stored : proxy))
 		: [...next.proxies, stored];
 
-	assertProxyRefs(next);
+	assertProxyRefs(next, { kind: "proxy" });
 
 	return next;
 };
@@ -1227,6 +1324,7 @@ const saveUsque = (config: StoredConfig, input: UsqueInput): StoredConfig => {
 	};
 
 	resolveUsqueRegistrationProxy(next);
+	assertProxyRefs(next, { kind: "usque" });
 
 	if (next.usque.proxyId)
 		next = upsertProxy(next, {
@@ -1332,9 +1430,18 @@ const upsertStreamer = (config: StoredConfig, input: StreamerInput): StoredConfi
 	const name = input.name.trim();
 
 	if (!name)
-		throw userError("admin.streamerName");
+		throw userError("admin.streamerName", { field: "streamer.name" }, new Error("Streamer name is empty"));
 
-	const url = assertStreamerUrl(input.baseUrl);
+	let url: URL;
+
+	try {
+		url = assertStreamerUrl(input.baseUrl);
+	} catch (error) {
+		const key = userKey(error) ?? "admin.streamerUrl";
+
+		throw userError(key, { field: "streamer.baseUrl" }, new Error("Streamer base URL is invalid"));
+	}
+
 	const next = normalizeConfig(structuredClone(config));
 
 	const existing = input.id
@@ -1349,10 +1456,10 @@ const upsertStreamer = (config: StoredConfig, input: StreamerInput): StoredConfi
 
 	if (kind === "volna") {
 		if (url.search || url.hash)
-			throw userError("admin.volnaUrl");
+			throw userError("admin.volnaUrl", { field: "streamer.baseUrl" }, new Error("Volna base URL contains a query string or fragment"));
 
 		if (existing && new URL(existing.baseUrl).origin !== url.origin)
-			throw userError("admin.volnaOrigin");
+			throw userError("admin.volnaOrigin", { field: "streamer.baseUrl" }, new Error("Volna origin cannot change on an existing connection"));
 	}
 
 	const stored: StoredStreamer = {
@@ -1378,7 +1485,7 @@ const upsertStreamer = (config: StoredConfig, input: StreamerInput): StoredConfi
 			(streamer.id === stored.id ? stored : streamer))
 		: [...next.streamers, stored];
 
-	assertProxyRefs(next);
+	assertProxyRefs(next, { kind: "streamer", id: stored.id });
 
 	return next;
 };
@@ -1464,7 +1571,7 @@ const saveGeneral = (
 
 	if (input.searchResultLimit !== undefined) {
 		if (!isSearchResultLimit(input.searchResultLimit))
-			throw userError("admin.invalidSearchResultLimit", { max: MAX_SEARCH_RESULT_LIMIT });
+			throw userError("admin.invalidSearchResultLimit", { max: MAX_SEARCH_RESULT_LIMIT, field: "general.searchResultLimit" }, new Error(`Search result limit must be an integer from 1 to ${MAX_SEARCH_RESULT_LIMIT}`));
 
 		next.searchResultLimit = input.searchResultLimit;
 	}
@@ -1489,12 +1596,12 @@ const saveGeneral = (
 		const cookies = input.ytDlpCookies.replace(/\r\n/g, "\n");
 
 		if (cookies.length > 1024 * 1024 || !/^# (?:Netscape )?HTTP Cookie File(?:\n|\r?\n)/.test(cookies))
-			throw userError("admin.invalidYtDlpCookies");
+			throw userError("admin.invalidYtDlpCookies", { field: "general.ytDlpCookies" }, new Error("yt-dlp cookies are not a Netscape cookie file"));
 
 		next.ytDlpCookies = cookies;
 	}
 
-	assertProxyRefs(next);
+	assertProxyRefs(next, { kind: "general" });
 
 	return next;
 };
@@ -1550,7 +1657,7 @@ const saveProvider = (config: StoredConfig, input: ProviderInput): StoredConfig 
 	if (current.streaming)
 		current.streaming = uniqueStreamingIds(current.streaming);
 
-	assertProxyRefs(next);
+	assertProxyRefs(next, { kind: "provider", id: input.id });
 
 	return next;
 };
@@ -1605,6 +1712,7 @@ export type {
 };
 export {
 	applyLegacy,
+	assertProxyRefs,
 	assertVolnaTrust,
 	findStreamer,
 	addWarpProxy,

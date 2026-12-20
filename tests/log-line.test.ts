@@ -129,8 +129,22 @@ console.error("Final decoder report https://user:pass@audio.example/file?token=a
 		await expect(actions.get("saveProxy")!.executes(invoker, { name: "Proxy", url: "http://proxy.example/", password: "payload-secret" })).rejects.toBe(error);
 		expect(logs.at(-1)).toContain("Action 'saveProxy'");
 		expect(logs.at(-1)).toContain("user 7, channel 42");
+		expect(logs.at(-1)).toContain("spotify.failed");
 		expect(logs.at(-1)).toContain("ECONNRESET");
+		expect(logs.at(-1)).not.toContain("Spotify");
 		expect(logs.at(-1)).not.toContain("payload-secret");
+		expect(logs.at(-1)).not.toContain("{\"key\"");
+
+		const trust = userError("admin.volnaTrustRequired", { field: "spotify.streaming.0.streamerId" }, new Error("credential forwarding is disabled for Volna server Trusted (volna-1) at https://volna.example"));
+
+		loggedActions(ctx).register({ name: "saveSource", executes: async () => {
+			throw trust;
+		} });
+		await expect(actions.get("saveSource")!.executes(invoker, { id: "spotify" })).rejects.toBe(trust);
+		expect(logs.at(-1)).toContain("admin.volnaTrustRequired");
+		expect(logs.at(-1)).toContain("field=spotify.streaming.0.streamerId");
+		expect(logs.at(-1)).toContain("credential forwarding is disabled for Volna server Trusted");
+		expect(logs.at(-1)).not.toContain("Enable credential forwarding");
 		loggedCommands(ctx).register({ name: "update-usque", executes: async () => {
 			throw error;
 		} });

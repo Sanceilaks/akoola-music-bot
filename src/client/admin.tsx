@@ -48,20 +48,23 @@ const CheckField = ({
 	label,
 	hint,
 	checked,
-	onChange
+	onChange,
+	invalid
 }: {
 	id: string;
 	label: string;
 	hint: string;
 	checked: boolean;
 	onChange: (checked: boolean) => void;
+	invalid?: boolean;
 }) =>
 	(
-		<label htmlFor={id} className="flex items-start gap-2 text-sm">
+		<label htmlFor={id} className={`flex items-start gap-2 text-sm${invalid ? " rounded-md border border-destructive p-2" : ""}`}>
 			<input
 				id={id}
 				className="mt-0.5"
 				type="checkbox"
+				aria-invalid={invalid}
 				checked={checked}
 				onChange={(event) =>
 					onChange(event.target.checked)}
@@ -132,8 +135,11 @@ const useAdminConfig = () => {
 		}
 	};
 
-	return { config, error, reload, run, t };
+	return { config, error, failure, reload, run, t };
 };
+
+const invalidField = (failure: UserText | null, field: string): boolean =>
+	failure?.params?.field === field;
 
 const TestControl = ({
 	onTest,
@@ -232,7 +238,8 @@ const ChoiceSelect = ({
 	placeholder,
 	options,
 	onChange,
-	disabled
+	disabled,
+	invalid
 }: {
 	id?: string;
 	label: string;
@@ -241,10 +248,11 @@ const ChoiceSelect = ({
 	options: { id: string; label: string }[];
 	onChange: (value: string) => void;
 	disabled?: boolean;
+	invalid?: boolean;
 }) =>
 	(
 		<Select value={value || undefined} onValueChange={onChange} disabled={disabled}>
-			<SelectTrigger id={id} aria-label={label} className="w-full">
+			<SelectTrigger id={id} aria-label={label} aria-invalid={invalid} className="w-full">
 				<SelectValue placeholder={placeholder} />
 			</SelectTrigger>
 			<SelectContent>
@@ -266,7 +274,7 @@ const metadataSourceLabel = (source: GlobalMetadataSource, config: PublicConfig,
 		: t("admin.metadataNative");
 
 const GeneralTab = () => {
-	const { config, error, run, t } = useAdminConfig();
+	const { config, error, failure, run, t } = useAdminConfig();
 	const [bitrate, setBitrate] = useState("128k");
 	const [introEnabled, setIntroEnabled] = useState(true);
 	const [searchPreviewsEnabled, setSearchPreviewsEnabled] = useState(true);
@@ -304,6 +312,7 @@ const GeneralTab = () => {
 					<Input
 						id="akoola-bitrate"
 						aria-label={t("admin.generalBitrate")}
+						aria-invalid={invalidField(failure, "general.bitrate")}
 						value={bitrate}
 						placeholder="128k"
 						onChange={(event) =>
@@ -322,6 +331,7 @@ const GeneralTab = () => {
 			<SettingsSection title={t("admin.sectionGeneralProxy")}>
 				<Field label={t("admin.metadataBackend")} hint={t("admin.globalMetadataSourceHint")}>
 					<MultiSelect
+						className={invalidField(failure, "general.globalMetadataSource") ? "border-destructive" : undefined}
 						value={metadataSourceValues(globalMetadataSource)}
 						options={[{ value: "provider", label: t("admin.metadataNative") }, ...config.streamers
 							.filter((item) =>
@@ -344,6 +354,7 @@ const GeneralTab = () => {
 					<ChoiceSelect
 						id="akoola-global-proxy"
 						label={t("admin.metadataProxy")}
+						invalid={invalidField(failure, "general.globalProxy")}
 						value={globalProxy}
 						options={proxyChoices(config, false).map((choice) =>
 							({ id: choice.id, label: choiceText(choice, t) }))}
@@ -355,6 +366,7 @@ const GeneralTab = () => {
 					<ChoiceSelect
 						id="akoola-global-artwork-proxy"
 						label={t("admin.artworkProxy")}
+						invalid={invalidField(failure, "general.globalArtworkProxy")}
 						value={globalArtworkProxy}
 						options={artworkProxyChoices(config, false).map((choice) =>
 							({ id: choice.id, label: choiceText(choice, t) }))}
@@ -366,6 +378,7 @@ const GeneralTab = () => {
 					<ChoiceSelect
 						id="akoola-global-streaming-proxy"
 						label={t("admin.streamingProxy")}
+						invalid={invalidField(failure, "general.globalStreamingProxy")}
 						value={globalStreamingProxy}
 						options={proxyChoices(config, false, "any").map((choice) =>
 							({ id: choice.id, label: choiceText(choice, t) }))}
@@ -400,7 +413,7 @@ const GeneralTab = () => {
 						step={1}
 						value={searchResultLimit}
 						aria-label={t("admin.searchResultLimit")}
-						aria-invalid={!isSearchResultLimit(Number(searchResultLimit))}
+						aria-invalid={!isSearchResultLimit(Number(searchResultLimit)) || invalidField(failure, "general.searchResultLimit")}
 						onChange={(event) =>
 							setSearchResultLimit(event.target.value)}
 					/>
@@ -410,8 +423,9 @@ const GeneralTab = () => {
 				<p className="text-sm text-muted-foreground">{t(config.ytDlpCookiesConfigured ? "admin.secretConfigured" : "admin.secretEmpty")}</p>
 				<Field label={t("admin.ytDlpCookies")}>
 					<textarea
-						className="min-h-28 w-full rounded-md border border-border bg-background p-2 text-sm"
+						className={`min-h-28 w-full rounded-md border bg-background p-2 text-sm ${invalidField(failure, "general.ytDlpCookies") ? "border-destructive" : "border-border"}`}
 						aria-label={t("admin.ytDlpCookies")}
+						aria-invalid={invalidField(failure, "general.ytDlpCookies")}
 						value={ytDlpCookies}
 						onChange={(event) =>
 							setYtDlpCookies(event.target.value)}
@@ -442,7 +456,7 @@ const GeneralTab = () => {
 };
 
 const ProxiesTab = () => {
-	const { config, error, run, t } = useAdminConfig();
+	const { config, error, failure, run, t } = useAdminConfig();
 	const [name, setName] = useState("");
 	const [url, setUrl] = useState("");
 	const [username, setUsername] = useState("");
@@ -458,6 +472,7 @@ const ProxiesTab = () => {
 					<Input
 						id="akoola-proxy-name"
 						aria-label={t("admin.name")}
+						aria-invalid={invalidField(failure, "proxy.name")}
 						value={name}
 						placeholder="Home"
 						onChange={(event) =>
@@ -468,6 +483,7 @@ const ProxiesTab = () => {
 					<Input
 						id="akoola-proxy-url"
 						aria-label={t("admin.url")}
+						aria-invalid={invalidField(failure, "proxy.url")}
 						value={url}
 						placeholder="http://127.0.0.1:8080"
 						onChange={(event) =>
@@ -551,10 +567,11 @@ const ProxiesTab = () => {
 const emptyHeader = (): { id: string; name: string; value: string } =>
 	({ id: crypto.randomUUID(), name: "", value: "" });
 
-const InstanceProxyControl = ({ config, proxy, onChange }: {
+const InstanceProxyControl = ({ config, proxy, onChange, invalid }: {
 	config: PublicConfig;
 	proxy: string;
 	onChange: (proxy: string) => void;
+	invalid?: boolean;
 }) => {
 	const t = usePluginT();
 
@@ -563,6 +580,7 @@ const InstanceProxyControl = ({ config, proxy, onChange }: {
 			<ChoiceSelect
 				label={t("admin.generalProxy")}
 				value={proxy}
+				invalid={invalid}
 				onChange={onChange}
 				options={proxyChoices(config, true).map((choice) =>
 					({
@@ -576,11 +594,13 @@ const InstanceProxyControl = ({ config, proxy, onChange }: {
 const StreamerCard = ({
 	streamer,
 	config,
-	run
+	run,
+	failure
 }: {
 	streamer: PublicConfig["streamers"][number];
 	config: PublicConfig;
 	run: <T extends { config: PublicConfig }>(work: () => Promise<T>) => Promise<T | null>;
+	failure: UserText | null;
 }) => {
 	const t = usePluginT();
 	const [headerName, setHeaderName] = useState("");
@@ -610,6 +630,7 @@ const StreamerCard = ({
 				<Field label={t("admin.name")} required>
 					<Input
 						aria-label={t("admin.name")}
+						aria-invalid={invalidField(failure, "streamer.name")}
 						value={name}
 						onChange={(event) =>
 							setName(event.target.value)}
@@ -618,12 +639,13 @@ const StreamerCard = ({
 				<Field label={t("admin.url")} hint={t(streamer.kind === "volna" ? "admin.volnaUrlHint" : "admin.streamerUrlHint")} required>
 					<Input
 						aria-label={t("admin.url")}
+						aria-invalid={invalidField(failure, "streamer.baseUrl")}
 						value={baseUrl}
 						onChange={(event) =>
 							setBaseUrl(event.target.value)}
 					/>
 				</Field>
-				<InstanceProxyControl config={config} proxy={proxy} onChange={setProxy} />
+				<InstanceProxyControl config={config} proxy={proxy} invalid={invalidField(failure, "streamer.proxy")} onChange={setProxy} />
 				{streamer.metadataEffective
 					? (
 						<p className="text-sm text-muted-foreground">
@@ -645,6 +667,7 @@ const StreamerCard = ({
 							label={t("admin.volnaTrust")}
 							hint={t("admin.volnaTrustHint")}
 							checked={trustCredentials}
+							invalid={invalidField(failure, "streamer.trustCredentials")}
 							onChange={setTrustCredentials}
 						/>
 					)
@@ -748,7 +771,7 @@ const StreamerCard = ({
 };
 
 const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
-	const { config, error, run, t } = useAdminConfig();
+	const { config, error, failure, run, t } = useAdminConfig();
 	const [name, setName] = useState("");
 	const [baseUrl, setBaseUrl] = useState("");
 	const [proxy, setProxy] = useState("direct");
@@ -770,6 +793,7 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
 					<Input
 						id="akoola-streamer-name"
 						aria-label={t("admin.name")}
+						aria-invalid={invalidField(failure, "streamer.name")}
 						value={name}
 						placeholder={kind === "volna" ? "Volna" : "YDLS"}
 						onChange={(event) =>
@@ -780,13 +804,14 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
 					<Input
 						id="akoola-streamer-url"
 						aria-label={t("admin.url")}
+						aria-invalid={invalidField(failure, "streamer.baseUrl")}
 						value={baseUrl}
 						placeholder={kind === "volna" ? "https://volna.example" : "https://ydls.example/yt"}
 						onChange={(event) =>
 							setBaseUrl(event.target.value)}
 					/>
 				</Field>
-				<InstanceProxyControl config={config} proxy={proxy} onChange={setProxy} />
+				<InstanceProxyControl config={config} proxy={proxy} invalid={invalidField(failure, "streamer.proxy")} onChange={setProxy} />
 				{kind === "volna"
 					? (
 						<CheckField
@@ -794,6 +819,7 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
 							label={t("admin.volnaTrust")}
 							hint={t("admin.volnaTrustHint")}
 							checked={trustCredentials}
+							invalid={invalidField(failure, "streamer.trustCredentials")}
 							onChange={setTrustCredentials}
 						/>
 					)
@@ -885,7 +911,7 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
 						<div className="flex flex-col gap-3">
 							{servers.map((streamer) =>
 								(
-									<StreamerCard key={streamer.id} streamer={streamer} config={config} run={run} />
+									<StreamerCard key={streamer.id} streamer={streamer} config={config} run={run} failure={failure} />
 								))}
 						</div>
 					</SettingsSection>
@@ -899,11 +925,13 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
 const SourceCard = ({
 	provider,
 	config,
-	run
+	run,
+	failure
 }: {
 	provider: PublicProvider;
 	config: PublicConfig;
 	run: <T extends { config: PublicConfig }>(work: () => Promise<T>) => Promise<T | null>;
+	failure: UserText | null;
 }) => {
 	const t = usePluginT();
 	const [enabled, setEnabled] = useState(provider.enabled);
@@ -965,6 +993,7 @@ const SourceCard = ({
 			<SettingsSection title={t("admin.sectionGeneralProxy")}>
 				<Field label={t("admin.metadataBackend")} hint={t("admin.metadataBackendHint")}>
 					<MultiSelect
+						className={invalidField(failure, `${provider.id}.metadataSource`) ? "border-destructive" : undefined}
 						value={metadataSourceValues(metadataSource)}
 						options={[
 							{ value: "inherit", label: t("admin.inherit") },
@@ -987,6 +1016,7 @@ const SourceCard = ({
 					<ChoiceSelect
 						id={`${provider.id}-proxy`}
 						label={t("admin.metadataProxy")}
+						invalid={invalidField(failure, `${provider.id}.proxy`)}
 						value={proxy}
 						options={proxyChoices(config, true).map((choice) =>
 							({ id: choice.id, label: choiceText(choice, t) }))}
@@ -998,6 +1028,7 @@ const SourceCard = ({
 					<ChoiceSelect
 						id={`${provider.id}-artwork-proxy`}
 						label={t("admin.artworkProxy")}
+						invalid={invalidField(failure, `${provider.id}.artworkProxy`)}
 						value={artworkProxy}
 						options={artworkProxyChoices(config, true).map((choice) =>
 							({ id: choice.id, label: choiceText(choice, t) }))}
@@ -1009,6 +1040,7 @@ const SourceCard = ({
 					<ChoiceSelect
 						id={`${provider.id}-streaming-proxy`}
 						label={t("admin.streamingProxy")}
+						invalid={invalidField(failure, `${provider.id}.streamingProxy`)}
 						value={streamingProxy}
 						options={proxyChoices(config, true, "any").map((choice) =>
 							({ id: choice.id, label: choiceText(choice, t) }))}
@@ -1137,6 +1169,7 @@ const SourceCard = ({
 							<Field label={t("admin.mode")} hint={t("admin.modeHint")} required>
 								<ChoiceSelect
 									label={t("admin.mode")}
+									invalid={invalidField(failure, `${provider.id}.streaming.${index}.mode`)}
 									value={entry.mode}
 									options={provider.streamingModes.map((mode) =>
 										({ id: mode, label: streamingModeLabel(mode, t) }))}
@@ -1155,6 +1188,7 @@ const SourceCard = ({
 							<Field label={t("admin.generalProxy")} hint={streamingProxyHint(entry.mode, t)}>
 								<ChoiceSelect
 									label={t("admin.generalProxy")}
+									invalid={invalidField(failure, `${provider.id}.streaming.${index}.proxy`)}
 									value={entry.proxy}
 									options={[
 										...(entry.mode === "volna" || entry.mode === "ydls" ? [{ id: "inherit-instance", label: t("admin.inheritInstance") }] : []),
@@ -1177,6 +1211,7 @@ const SourceCard = ({
 									<Field label={t("admin.streamer")} hint={t(entry.mode === "volna" ? "admin.volnaPickHint" : "admin.streamerPickHint")} required>
 										<ChoiceSelect
 											label={t("admin.streamer")}
+											invalid={invalidField(failure, `${provider.id}.streaming.${index}.streamerId`)}
 											value={entry.streamerId ?? ""}
 											placeholder={t("admin.streamer")}
 											options={(entry.mode === "volna"
@@ -1285,7 +1320,7 @@ const streamingProxyHint = (mode: PublicStreaming["mode"], t: ReturnType<typeof 
 };
 
 const SourcesTab = () => {
-	const { config, error, run, t } = useAdminConfig();
+	const { config, error, failure, run, t } = useAdminConfig();
 
 	if (!config)
 		return <AdminFrame title={t("admin.tabSources")}>{error}</AdminFrame>;
@@ -1304,7 +1339,7 @@ const SourcesTab = () => {
 					(
 						<TabsContent key={provider.id} value={provider.id}>
 							<div className="flex flex-col gap-4">
-								<SourceCard provider={provider} config={config} run={run} />
+								<SourceCard provider={provider} config={config} run={run} failure={failure} />
 							</div>
 						</TabsContent>
 					))}

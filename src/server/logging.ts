@@ -10,7 +10,24 @@ const logFailure = (logger: ErrorLogger, operation: string, error: unknown): voi
 	if (userKey(error) === "stream.cancelled" || (error instanceof Error && error.name === "AbortError"))
 		return;
 
-	logger.error(`${redactSecrets(operation)}: ${diagnosticDetail(error, configSecrets(getConfig()))}`);
+	const secrets = configSecrets(getConfig());
+	const key = userKey(error);
+
+	const field = error && typeof error === "object" && "userParams" in error
+		? (error as { userParams?: { field?: unknown } }).userParams?.field
+		: undefined;
+
+	const cause = error instanceof Error && error.cause
+		? diagnosticDetail(error.cause, secrets)
+		: "";
+
+	const detail = key
+		? [key, typeof field === "string" && field ? `field=${field}` : "", cause]
+			.filter(Boolean)
+			.join("; ")
+		: diagnosticDetail(error, secrets);
+
+	logger.error(`${redactSecrets(operation)}: ${detail}`);
 };
 
 const logPlaybackEnd = (

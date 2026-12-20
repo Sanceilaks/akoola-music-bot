@@ -5,7 +5,7 @@ import manifest from "../../../manifest.json";
 import { MAX_BACKUP_BYTES } from "../../backup";
 import { userError, userKey } from "../../i18n/text";
 import { diagnosticDetail } from "../net/error-detail";
-import { normalizeConfig, saveGeneral, saveUsque, uniqueStreamingIds, upsertProxy, upsertStreamer, type StoredConfig } from "./model";
+import { assertProxyRefs, normalizeConfig, saveGeneral, saveUsque, uniqueStreamingIds, upsertProxy, upsertStreamer, type StoredConfig } from "./model";
 
 const MAX_JSON_BYTES = 1024 * 1024;
 const MAX_CONFIG_BYTES = 64 * 1024;
@@ -125,6 +125,8 @@ const validateBackupConfig = (value: unknown): StoredConfig => {
 		saveUsque(config, config.usque));
 	validateAt("config general settings and references", () =>
 		saveGeneral(config, config));
+	validateAt("config provider and Volna routes", () =>
+		assertProxyRefs(config));
 
 	if (Buffer.byteLength(JSON.stringify(config)) > MAX_CONFIG_BYTES)
 		throw backupError("backup.tooLarge", "Validated configuration exceeds the 64 KiB storage limit");

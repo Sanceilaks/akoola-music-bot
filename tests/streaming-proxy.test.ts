@@ -126,8 +126,10 @@ describe("independent streaming proxies", () => {
 
 		const socks = config.proxies.at(-1)!.id;
 
+		config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalStreamingProxy: socks });
+		expect(config.globalStreamingProxy).toBe(socks);
 		expect(() =>
-			saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalStreamingProxy: socks }))
+			saveProvider(config, { id: "soundcloud", enabled: true, proxy: "direct" }))
 			.toThrow(/admin\.proxyTransport/);
 		config = saveProvider(config, { id: "youtube", enabled: true, proxy: "direct", streamingProxy: socks });
 		expect(plansFor(config, "youtube", "")[0]?.proxy).toMatchObject({ kind: "proxy", protocol: "socks5" });

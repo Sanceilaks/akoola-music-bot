@@ -22,7 +22,7 @@ Yandex Music `/playlists/<uuid>` and `/playlist/<uuid>` share links also need Vo
 
 Set the OAuth token under **Sources → Yandex** and enable **Allow credential forwarding** on the Volna connection. Select the connection for Yandex metadata, streaming, or both. Akoola adds `X-Yandex-Music-Token` only on Yandex search, metadata, and stream requests to that connection. Native Yandex requests continue to use `Authorization: OAuth …` at `https://api.music.yandex.net`.
 
-Keep the token on the Yandex provider. HTTP loopback is allowed only when the actual request is direct. Saving a Yandex or Spotify Volna metadata or streaming selection requires credential forwarding on every server that can receive the token. An inherited global selection requires it when that source is enabled and configured. Choose **Provider Default** for that source to keep its native route. To move a connection to another host or port, create a new connection and reselect it.
+Keep the token on the Yandex provider. HTTP loopback is allowed only when the actual request is direct. Saving a Yandex or Spotify Volna metadata or streaming selection requires credential forwarding on every server that can receive the token. Saving another settings section does not recheck those routes. An inherited global selection requires it when that source is enabled and configured. Choose **Provider Default** for that source to keep its native route. To move a connection to another host or port, create a new connection and reselect it.
 
 ## Spotify
 
