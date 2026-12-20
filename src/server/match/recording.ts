@@ -83,18 +83,44 @@ const tagsIn = (value: string): Set<string> => {
 	);
 };
 
+const comparableTags = (value: string): Set<string> => {
+	const tags = tagsIn(value);
+
+	tags.delete("radio edit");
+
+	return tags;
+};
+
 const sameTags = (
 	requested: Recording,
 	candidate: Recording
 ): boolean => {
-	const left = tagsIn(requested.title);
-	const right = tagsIn(candidate.title);
+	const left = comparableTags(requested.title);
+	const right = comparableTags(candidate.title);
 
 	if (left.size !== right.size)
 		return false;
 
 	return [...left].every((tag) =>
 		right.has(tag));
+};
+
+const coreTitle = (value: string): string => {
+	const cleaned = value
+		.replace(/\s*[([]\s*(?:feat\.?|ft\.?|featuring)\s+[^)\]]+[)\]]/gi, "")
+		.replace(/\s+(?:feat\.?|ft\.?|featuring)\s+.+$/i, "")
+		.replace(/\s*[([]\s*(?:official\s+)?(?:music\s+video|audio|video|lyric\s+video|lyrics)\s*[)\]]/gi, "")
+		.replace(/\s*[([]\s*(?:\d{4}\s+)?re-?master(?:ed)?(?:\s+\d{4})?\s*[)\]]/gi, "")
+		.replace(/\s*[-–—:]\s*(?:\d{4}\s+)?re-?master(?:ed)?(?:\s+(?:version|edition))?(?:\s+\d{4})?\s*$/i, "")
+		.replace(/\s*[([]\s*from\s+(?:the\s+)?[^)\]]+[)\]]/gi, "")
+		.replace(/\s*[-–—]\s*from\s+(?:the\s+)?["“']?[^"”']+["”']?\s*$/i, "")
+		.replace(/\s*(?:[-–—]\s*|\s*[([]\s*)single version\s*[)\]]?\s*$/i, "")
+		.replace(/\s*[([]\s*(?:radio edit|explicit|deluxe(?:\s+edition)?)\s*[)\]]/gi, "")
+		.replace(/\s*[-–—]\s*radio edit\s*$/i, "")
+		.replace(/\s+/g, " ")
+		.trim();
+
+	return cleaned || value.trim();
 };
 
 const durationScore = (
@@ -125,7 +151,7 @@ const scoreRecording = (
 	)
 		return null;
 
-	const title = similarity(requested.title, candidate.title);
+	const title = similarity(coreTitle(requested.title), coreTitle(candidate.title));
 
 	const artist = similarity(
 		requested.artists.join(" "),
@@ -163,28 +189,24 @@ const scoreRecording = (
 
 const ACCEPT = 0.65;
 
+const pickMatches = (
+	requested: Recording,
+	candidates: readonly Recording[]
+): number[] =>
+	candidates.flatMap((candidate, index) => {
+		const score = scoreRecording(requested, candidate);
+
+		return score === null || score < ACCEPT ? [] : [{ index, score }];
+	}).sort((left, right) =>
+		right.score - left.score || left.index - right.index
+	).map(({ index }) =>
+		index);
+
 const pickMatch = (
 	requested: Recording,
 	candidates: readonly Recording[]
-): number | null => {
-	let bestIndex: number | null = null;
-	let bestScore = -1;
+): number | null =>
+	pickMatches(requested, candidates)[0] ?? null;
 
-	for (const [index, candidate] of candidates.entries()) {
-		const score = scoreRecording(requested, candidate);
-
-		if (score === null || score < ACCEPT)
-			continue;
-
-		if (score <= bestScore)
-			continue;
-
-		bestIndex = index;
-		bestScore = score;
-	}
-
-	return bestIndex;
-};
-
-export { normalize, pickMatch, scoreRecording };
+export { coreTitle, normalize, pickMatch, pickMatches, scoreRecording };
 export type { Recording };

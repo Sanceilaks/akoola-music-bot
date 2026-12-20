@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { pickMatch, type Recording } from "../src/server/match/recording";
+import { coreTitle, pickMatch, pickMatches, type Recording } from "../src/server/match/recording";
 
 const song = (patch: Partial<Recording>): Recording =>
 	({
@@ -93,5 +93,23 @@ describe("recording match", () => {
 				song({ durationSeconds: 90 })
 			])
 		).toBeNull();
+	});
+
+	test("matches service suffixes and radio edits against the studio title", () => {
+		expect(coreTitle("Nightcall (feat. Lovefoxxx) - Remastered 2011")).toBe("Nightcall");
+		expect(pickMatch(song({ title: "Nightcall (feat. Lovefoxxx)" }), [song({})])).toBe(0);
+		expect(pickMatch(song({ title: "Nightcall - Remastered 2011" }), [song({})])).toBe(0);
+		expect(pickMatch(song({ title: "Nightcall (Radio Edit)" }), [song({})])).toBe(0);
+		expect(pickMatch(song({}), [song({ title: "Nightcall (Live)", durationSeconds: 270 })])).toBeNull();
+	});
+
+	test("keeps every accepted candidate in score order", () => {
+		expect(
+			pickMatches(song({}), [
+				song({ title: "Night Drive", artists: ["Other"], durationSeconds: 180, album: null }),
+				song({ durationSeconds: 262 }),
+				song({})
+			])
+		).toEqual([2, 1]);
 	});
 });

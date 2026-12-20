@@ -3,7 +3,8 @@ import { userError, type MessageParams } from "../../i18n/text";
 import { technicalDetail } from "../net/error-detail";
 import { metadataSignal } from "../net/fetch";
 import {
-	pickMatch,
+	coreTitle,
+	pickMatches,
 	scoreRecording,
 	type Recording
 } from "../match/recording";
@@ -103,6 +104,7 @@ const fromTrack = (
 		sourceId: "spotify",
 		trackId: track.id,
 		label: artists.length > 0 ? `${artists.join(", ")} — ${track.name}` : track.name,
+		title: track.name,
 		coverUrl: track.album?.images?.[0]?.url ?? null,
 		durationSeconds: Number.isFinite(track.duration_ms) ? Math.round(track.duration_ms / 1000) : null,
 		source: origin,
@@ -113,16 +115,64 @@ const fromTrack = (
 	});
 };
 
+const titleOf = (track: PlayableTrack): string => {
+	if (track.title?.trim())
+		return track.title.trim();
+
+	if (!track.artists.length)
+		return track.label;
+
+	const prefix = `${track.artists.join(", ")} — `;
+
+	return track.label.startsWith(prefix) ? track.label.slice(prefix.length) : track.label;
+};
+
 const recordingOf = (track: PlayableTrack): Recording =>
 	({
-		title: track.artists.length
-			? track.label.slice(track.artists.join(", ").length + " — ".length)
-			: track.label,
+		title: titleOf(track),
 		artists: track.artists,
 		durationSeconds: track.durationSeconds,
 		album: track.album,
 		isrc: track.isrc
 	});
+
+const matchQuery = (track: PlayableTrack): string => {
+	const requested = recordingOf(track);
+
+	return [requested.artists[0], coreTitle(requested.title)].filter(Boolean).join(" ");
+};
+
+const MATCH_POLICY = "2";
+const MATCH_CACHE_LIMIT = 256;
+const matchCache = new Map<string, string[]>();
+
+const matchCacheKey = (trackId: string): string =>
+	`${MATCH_POLICY}:${trackId}`;
+
+const cachedMatch = (trackId: string): string[] | null => {
+	const urls = matchCache.get(matchCacheKey(trackId));
+
+	return urls ? [...urls] : null;
+};
+
+const rememberMatch = (trackId: string, urls: string[]): void => {
+	const key = matchCacheKey(trackId);
+
+	matchCache.delete(key);
+	matchCache.set(key, urls);
+
+	if (matchCache.size <= MATCH_CACHE_LIMIT)
+		return;
+
+	const oldest = matchCache.keys().next().value;
+
+	if (oldest)
+		matchCache.delete(oldest);
+};
+
+const clearSpotifyMatchCache = (): void => {
+	matchCache.clear();
+};
 
 const pageTracks = async (
 	load: (offset: number) => Promise<{ items: SpotifyMeta[]; next: string | null }>,
@@ -174,11 +224,14 @@ const matchSpotifyAudio = async (
 	runtime: PlaybackRuntime,
 	signal: AbortSignal,
 	log?: StreamLog
-): Promise<string> => {
-	const requested = recordingOf(track);
+): Promise<string[]> => {
+	const cached = cachedMatch(track.trackId);
 
-	const query
-		= `${requested.artists.join(" ")} ${requested.title}`.trim();
+	if (cached?.length)
+		return cached;
+
+	const requested = recordingOf(track);
+	const query = matchQuery(track);
 
 	const searches = [
 		{ name: "YouTube Music", search: searchSongItems },
@@ -209,15 +262,13 @@ const matchSpotifyAudio = async (
 		if (signal.aborted)
 			throw userError("stream.cancelled");
 
-		const index = pickMatch(
+		const indexes = pickMatches(
 			requested,
 			songs.map((song) =>
 				song.recording)
 		);
 
-		const chosen = index === null ? null : songs[index];
-
-		if (!chosen) {
+		if (indexes.length === 0) {
 			const diagnostics = songs.slice(0, 10).map((song) =>
 				({
 					id: song.id,
@@ -239,7 +290,18 @@ const matchSpotifyAudio = async (
 			continue;
 		}
 
-		return `https://www.youtube.com/watch?v=${chosen.id}`;
+		const urls = indexes.flatMap((index) => {
+			const song = songs[index];
+
+			return song ? [`https://www.youtube.com/watch?v=${song.id}`] : [];
+		});
+
+		if (urls.length === 0)
+			continue;
+
+		rememberMatch(track.trackId, urls);
+
+		return urls;
 	}
 
 	throw userError(
@@ -357,13 +419,24 @@ const spotifySource: MusicSource = {
 			? track.canonicalUrl
 			: `https://open.spotify.com/track/${encodeURIComponent(track.trackId)}`;
 
-		let matchedUrl: string | undefined;
+		let matchedUrls: Promise<string[]> | undefined;
 
 		return openProviderAudio(runtime.config, "spotify", url, signal, log, {
-			matchLegacyUrl: async (child) =>
-				matchedUrl ??= await matchSpotifyAudio(track, runtime, child, log)
+			matchLegacyUrl: (child) =>
+				matchedUrls ??= matchSpotifyAudio(track, runtime, child, log)
 		});
 	}
 };
 
-export { claimsSpotify, fromTrack, pageTracks, parseSpotifyUrl, spotifySource };
+export {
+	cachedMatch,
+	claimsSpotify,
+	clearSpotifyMatchCache,
+	fromTrack,
+	matchQuery,
+	pageTracks,
+	parseSpotifyUrl,
+	recordingOf,
+	rememberMatch,
+	spotifySource
+};

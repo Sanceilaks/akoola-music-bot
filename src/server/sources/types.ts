@@ -18,6 +18,7 @@ type PlayableTrack = {
 	album: string | null;
 	isrc: string | null;
 	canonicalUrl: string | null;
+	title?: string | null;
 	youtubeMusic?: boolean;
 };
 
