@@ -11,8 +11,10 @@ const SPOTIFY_TOKEN_HEADER = "X-Spotify-Token";
 
 type VolnaProvider = { config: StoredConfig; provider: MusicProviderId };
 
+type VolnaSearch = { source: string; query: string; limit: number };
+
 const ERROR_CODES = new Set([
-	"invalid_url", "unsupported_source",
+	"invalid_url", "unsupported_source", "invalid_search", "not_implemented",
 	"yandex_token_required", "invalid_yandex_token_header", "invalid_yandex_token",
 	"yandex_unsupported_path", "yandex_not_found", "yandex_unavailable", "yandex_bad_response",
 	"soundcloud_unsupported_path", "soundcloud_not_found", "soundcloud_unavailable", "soundcloud_bad_response",
@@ -28,10 +30,11 @@ const ERROR_CODES = new Set([
 const requestVolna = async (
 	server: StoredStreamer,
 	proxy: EffectiveProxy,
-	endpoint: "metadata" | "stream" | "health",
+	endpoint: "metadata" | "stream" | "health" | "search",
 	signal: AbortSignal,
 	mediaUrl?: string,
-	credential?: { name: string; value: string }
+	credential?: { name: string; value: string },
+	search?: VolnaSearch
 ): Promise<Response> => {
 	const url = new URL(server.baseUrl);
 
@@ -41,6 +44,12 @@ const requestVolna = async (
 
 	if (mediaUrl)
 		url.searchParams.set("url", mediaUrl);
+
+	if (search) {
+		url.searchParams.set("source", search.source);
+		url.searchParams.set("query", search.query);
+		url.searchParams.set("limit", String(search.limit));
+	}
 
 	const headers = new Headers(server.headers.map(({ name, value }): [string, string] =>
 		[name, value]));
@@ -129,13 +138,14 @@ const waitForToken = async (token: Promise<AccessToken>, signal: AbortSignal): P
 const requestMedia = async (
 	server: StoredStreamer,
 	proxy: EffectiveProxy,
-	endpoint: "metadata" | "stream",
+	endpoint: "metadata" | "stream" | "search",
 	signal: AbortSignal,
-	mediaUrl: string,
-	source: VolnaProvider
+	mediaUrl: string | undefined,
+	source: VolnaProvider,
+	search?: VolnaSearch
 ): Promise<Response> => {
 	const request = (credential?: { name: string; value: string }) =>
-		requestVolna(server, proxy, endpoint, signal, mediaUrl, credential);
+		requestVolna(server, proxy, endpoint, signal, mediaUrl, credential, search);
 
 	if (source.provider !== "spotify") {
 		let credential;
@@ -202,18 +212,20 @@ const requestMedia = async (
 	}
 };
 
-const readVolnaMetadata = async (
+const readVolnaJson = async (
 	server: StoredStreamer,
 	proxy: EffectiveProxy,
-	mediaUrl: string,
+	endpoint: "metadata" | "search",
+	mediaUrl: string | undefined,
 	source: VolnaProvider,
-	cancelled?: AbortSignal
+	cancelled?: AbortSignal,
+	search?: VolnaSearch
 ): Promise<unknown> => {
 	const timeout = AbortSignal.timeout(20_000);
 	const signal = cancelled ? AbortSignal.any([cancelled, timeout]) : timeout;
 
 	try {
-		const response = await requestMedia(server, proxy, "metadata", signal, mediaUrl, source);
+		const response = await requestMedia(server, proxy, endpoint, signal, mediaUrl, source, search);
 
 		try {
 			return await response.json();
@@ -230,6 +242,24 @@ const readVolnaMetadata = async (
 		throw userError(signal.aborted ? "volna.timeout" : "volna.unavailable", {}, error);
 	}
 };
+
+const readVolnaMetadata = async (
+	server: StoredStreamer,
+	proxy: EffectiveProxy,
+	mediaUrl: string,
+	source: VolnaProvider,
+	cancelled?: AbortSignal
+): Promise<unknown> =>
+	readVolnaJson(server, proxy, "metadata", mediaUrl, source, cancelled);
+
+const readVolnaSearch = async (
+	server: StoredStreamer,
+	proxy: EffectiveProxy,
+	search: VolnaSearch,
+	source: VolnaProvider,
+	cancelled?: AbortSignal
+): Promise<unknown> =>
+	readVolnaJson(server, proxy, "search", undefined, source, cancelled, search);
 
 const openVolna = async (
 	server: StoredStreamer,
@@ -316,4 +346,4 @@ const checkVolna = async (server: StoredStreamer, proxy: EffectiveProxy, onFailu
 	}
 };
 
-export { checkVolna, openVolna, readVolnaMetadata };
+export { checkVolna, openVolna, readVolnaMetadata, readVolnaSearch };

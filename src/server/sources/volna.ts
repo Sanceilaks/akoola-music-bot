@@ -1,10 +1,19 @@
 import { parseUserText, userError } from "../../i18n/text";
 import { findStreamer, resolveInstanceProxy, type StoredConfig } from "../config/model";
-import { readVolnaMetadata } from "../net/volna";
+import { readVolnaMetadata, readVolnaSearch } from "../net/volna";
 import { classifyQuery } from "../yandex";
 import { parseSpotifyUrl } from "./spotify";
 import { parseYouTubeUrl } from "./youtube";
 import { blankTrack, type LoadedTracks, type MusicSourceId, type PlayableTrack } from "./types";
+
+const VOLNA_SEARCH_SOURCE: Record<MusicSourceId, string> = {
+	youtube: "youtube",
+	spotify: "spotify",
+	soundcloud: "soundcloud",
+	yandex: "yandex-music"
+};
+
+const SEARCH_QUERY_BYTES = 512;
 
 const httpUrl = (raw: string): URL | null => {
 	try {
@@ -157,6 +166,64 @@ const mapTrack = (value: unknown, provider: MusicSourceId, requested: URL, sourc
 	});
 };
 
+const searchCanonicalUrl = (provider: MusicSourceId, id: string, url: string): string => {
+	const parsed = httpUrl(url);
+
+	if (parsed)
+		return parsed.href;
+
+	if (provider === "youtube")
+		return `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`;
+
+	if (provider === "spotify")
+		return `https://open.spotify.com/track/${encodeURIComponent(id)}`;
+
+	if (provider === "yandex")
+		return `https://music.yandex.ru/track/${encodeURIComponent(id)}`;
+
+	return `https://api.soundcloud.com/tracks/${id.replace(/^soundcloud:tracks:/, "")}`;
+};
+
+const mapSearchTrack = (value: unknown, provider: MusicSourceId): PlayableTrack => {
+	if (typeof value !== "object" || value === null || Array.isArray(value))
+		throw userError("volna.metadataInvalid");
+
+	const row = value as Record<string, unknown>;
+	const source = stringField(row.source);
+	const expected = provider === "yandex" ? "yandex-music" : provider;
+	const id = stringField(row.id);
+
+	if ((source && source !== expected) || !ID_PATTERNS[provider].test(id))
+		throw userError("volna.metadataInvalid");
+
+	const artist = stringField(row.artist);
+	const title = stringField(row.title) || id;
+	const duration = row.duration_ms;
+	const url = stringField(row.url);
+
+	if (url && !httpUrl(url))
+		throw userError("volna.metadataInvalid");
+
+	return blankTrack({
+		sourceId: provider,
+		trackId: id,
+		label: artist ? `${artist} — ${title}` : title,
+		artists: artist ? [artist] : [],
+		canonicalUrl: searchCanonicalUrl(provider, id, url),
+		coverUrl: httpUrl(stringField(row.artwork_url))?.href ?? null,
+		durationSeconds: typeof duration === "number" && Number.isFinite(duration) && duration >= 0 ? duration / 1000 : null,
+		source: "search"
+	});
+};
+
+const mapVolnaSearch = (value: unknown, provider: MusicSourceId): PlayableTrack[] => {
+	if (!Array.isArray(value))
+		throw userError("volna.metadataInvalid");
+
+	return value.map((row) =>
+		mapSearchTrack(row, provider));
+};
+
 const mapVolnaMetadata = (value: unknown, provider: MusicSourceId, url: string): LoadedTracks => {
 	const requested = new URL(url);
 
@@ -224,4 +291,81 @@ const resolveWithVolna = async (
 	}
 };
 
-export { mapVolnaMetadata, resolveWithVolna, volnaMetadataUrl };
+const emptySearch = new Error("empty-search");
+
+const searchWithVolna = async (
+	config: StoredConfig,
+	provider: MusicSourceId,
+	query: string,
+	limit: number,
+	connectionIds: string[],
+	signal: AbortSignal
+): Promise<PlayableTrack[]> => {
+	if (!config.providers[provider].enabled)
+		throw userError("source.disabled");
+
+	if (new TextEncoder().encode(query).length > SEARCH_QUERY_BYTES)
+		throw userError("query.tooLong");
+
+	const servers = connectionIds.map((id) =>
+		findStreamer(config, id, "volna"));
+
+	if (!servers.length)
+		throw userError("admin.streamerMissing");
+
+	const requests = new AbortController();
+	const cancelled = AbortSignal.any([signal, requests.signal]);
+
+	try {
+		return await Promise.any(servers.map(async (server) => {
+			const proxy = resolveInstanceProxy(config, server, "metadata");
+
+			try {
+				const value = await readVolnaSearch(
+					server,
+					proxy,
+					{ source: VOLNA_SEARCH_SOURCE[provider], query, limit },
+					{ config, provider },
+					cancelled
+				);
+
+				const tracks = mapVolnaSearch(value, provider);
+
+				if (!tracks.length)
+					throw emptySearch;
+
+				return tracks.slice(0, limit);
+			} catch (failure) {
+				if (failure === emptySearch)
+					throw failure;
+
+				throw new Error(`Volna search server ${server.id} (provider ${provider}, proxy ${proxy.kind === "direct" ? "direct" : proxy.id})`, { cause: failure });
+			}
+		}));
+	} catch (error) {
+		if (signal.aborted)
+			throw error;
+
+		if (error instanceof AggregateError) {
+			if (error.errors.some((failure) =>
+				failure === emptySearch))
+				throw userError("search.empty", { text: query });
+
+			const [primary] = error.errors;
+			const causeError = primary instanceof Error && primary.cause instanceof Error ? primary.cause : primary;
+			const parsed = causeError instanceof Error ? parseUserText(causeError.message) : null;
+
+			const cause = new AggregateError(error.errors, "All selected Volna search servers failed");
+
+			throw parsed
+				? userError(parsed.key, parsed.params, cause)
+				: new Error(causeError instanceof Error ? causeError.message : String(causeError), { cause });
+		}
+
+		throw error;
+	} finally {
+		requests.abort();
+	}
+};
+
+export { mapVolnaMetadata, mapVolnaSearch, resolveWithVolna, searchWithVolna, volnaMetadataUrl };

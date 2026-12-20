@@ -38,7 +38,7 @@ const configured = (clientId: string, names = ["first"]) => {
 const token = (access_token: string, expires_in = 3600) =>
 	Response.json({ access_token, expires_in });
 
-test("native search and parallel Volna requests share a token, and playback renews it for an inherited route", async () => {
+test("Volna search and parallel metadata requests share a token, and playback renews it for an inherited route", async () => {
 	const config = configured("playlist", ["first", "second"]);
 	const runtime = { config, bitrate: config.bitrate };
 	let now = Date.now();
@@ -62,15 +62,17 @@ test("native search and parallel Volna requests share a token, and playback rene
 			return token(`access-${++tokenCalls}`);
 		}
 
-		if (url.hostname === "api.spotify.com") {
-			expect(headers.get("Authorization")).toBe("Bearer access-1");
-
-			return Response.json({ tracks: { items: [{ id: track.id, name: track.title, artists: [] }] } });
-		}
-
+		expect(url.hostname === "api.spotify.com").toBe(false);
 		expect(headers.get("Authorization")).toBeNull();
 		expect(init?.body).toBeUndefined();
 		tokenHeaders.push(headers.get("X-Spotify-Token")!);
+
+		if (url.pathname.endsWith("/search")) {
+			expect(url.searchParams.get("source")).toBe("spotify");
+			expect(url.searchParams.get("query")).toBe("Track");
+
+			return Response.json([{ ...track, url: spotifyUrl }]);
+		}
 
 		if (url.pathname.endsWith("/metadata")) {
 			expect(url.searchParams.get("url")).toBe(playlistUrl);

@@ -12,7 +12,7 @@ Supported track, album, and playlist links use Volna exclusively for metadata wh
 
 Album support includes Spotify `/album/<id>` (also localized, embed, and URI forms), Yandex Music `/album/<numeric-id>`, YouTube/YouTube Music album playlists with `OLAK5uy_` IDs, and SoundCloud sets. Akoola preserves the returned track order and repetitions and queues individual track URLs for playback. Yandex album tracks retain their album ID for native Raw link playback as well as Volna streaming. An empty recognized album produces an album-empty error; malformed or explicitly incomplete responses are rejected. The native API does not include an album title, so Akoola does not perform an extra provider lookup to obtain one. SoundCloud sets remain ordinary collections because the response does not distinguish an album set from a playlist.
 
-Text search and YouTube Music `/browse/…` album links still use the original provider. Search is not sent to Volna, even though its API offers search for some providers.
+When Metadata Source is Volna, text search uses those servers. YouTube Music `/browse/…` album links still use the original provider.
 
 SoundCloud profile links such as `https://soundcloud.com/<profile>` and explicit `/likes` links import liked tracks through the native provider regardless of **Metadata Source**. To import the profile's uploads instead, use `https://soundcloud.com/<profile>/tracks`. The first 500 entries in the likes feed are considered per import. Liked sets and unplayable entries are skipped; playable tracks retain their order and repetitions. Volna support is tracked in [Volna #24](https://github.com/Sanceilaks/volna/issues/24).
 
