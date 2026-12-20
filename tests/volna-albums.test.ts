@@ -180,7 +180,7 @@ describe("Volna album metadata", () => {
 		expect(result.tracks[0]).toMatchObject({ trackId: "Track1", source: "album", canonicalUrl: "https://open.spotify.com/track/Track1" });
 	});
 
-	test("resolves SoundCloud likes through Volna and keeps profile uploads on the native path", async () => {
+	test("resolves SoundCloud likes and profile feeds through Volna", async () => {
 		const config = configured("soundcloud");
 		const likes = "https://m.soundcloud.com/listener/likes/?si=tracking";
 		const calls: string[] = [];
@@ -207,6 +207,7 @@ describe("Volna album metadata", () => {
 			["https://api.soundcloud.com/tracks/10", "playlist"],
 			["https://api.soundcloud.com/tracks/20", "playlist"]
 		]);
-		expect(volnaMetadataUrl("soundcloud", "https://soundcloud.com/listener/tracks")).toBeNull();
+		expect(volnaMetadataUrl("soundcloud", "https://soundcloud.com/listener/tracks"))
+			.toBe("https://soundcloud.com/listener/tracks");
 	});
 });

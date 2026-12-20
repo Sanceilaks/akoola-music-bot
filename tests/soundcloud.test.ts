@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { access, mkdtemp, readFile, rm, writeFile, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defaultConfig, normalizeConfig, plansFor, publicConfig, saveGeneral, saveProvider, upsertProxy, upsertStreamer } from "../src/server/config/model";
+import { defaultConfig, normalizeConfig, plansFor, publicConfig, saveProvider, upsertProxy } from "../src/server/config/model";
 import { resolveMusic, selectSource } from "../src/server/sources/registry";
 import { claimsSoundCloud, expandShortUrl, soundcloudSource, tracksFromMetadata } from "../src/server/sources/soundcloud";
 
@@ -193,17 +193,10 @@ esac
 			]);
 			process.env.YT_DLP_BIN = binary;
 
-			let config = upsertStreamer(defaultConfig(), { kind: "volna", name: "Volna", baseUrl: "https://volna.example" });
-			const [server] = config.streamers;
+			let config = upsertProxy(defaultConfig(), { name: "Metadata", url: "http://proxy.example:8080" });
 
-			config = saveGeneral(config, { bitrate: "128k", globalProxy: "direct", globalMetadataSource: [server!.id] });
-
-			const inheritedVolna = { config, bitrate: config.bitrate };
-
-			config = upsertProxy(config, { name: "Metadata", url: "http://proxy.example:8080" });
 			config = saveProvider(config, {
-				id: "soundcloud", enabled: true, proxy: config.proxies[0]!.id, metadataSource: "provider",
-				streaming: [{ mode: "volna", proxy: "inherit-instance", streamerId: server!.id }]
+				id: "soundcloud", enabled: true, proxy: config.proxies[0]!.id, metadataSource: "provider"
 			});
 
 			const runtime = { config, bitrate: config.bitrate };
@@ -227,9 +220,6 @@ esac
 			expect(calls[1]).toContain(`--playlist-end 1 --proxy http://proxy.example:8080/ -- ${missing}`);
 			expect(calls[2]).toEndWith(`-- ${likes}`);
 			expect(calls[4]).toEndWith(`-- ${uploadsUrl}`);
-
-			expect(await resolveMusic(uploadsUrl, undefined, inheritedVolna)).toEqual(uploads);
-			expect((await readFile(join(directory, "calls"), "utf8")).trim().split("\n")).toHaveLength(6);
 		} finally {
 			if (originalBinary === undefined)
 				delete process.env.YT_DLP_BIN;
