@@ -2,6 +2,7 @@ import { parseUserText, userError } from "../../i18n/text";
 import { findStreamer, resolveInstanceProxy, type StoredConfig } from "../config/model";
 import { readVolnaMetadata, readVolnaSearch } from "../net/volna";
 import { classifyQuery } from "../yandex";
+import { profileLikesUrl } from "./soundcloud";
 import { parseSpotifyUrl } from "./spotify";
 import { parseYouTubeUrl } from "./youtube";
 import { blankTrack, type LoadedTracks, type MusicSourceId, type PlayableTrack } from "./types";
@@ -23,6 +24,26 @@ const httpUrl = (raw: string): URL | null => {
 	} catch {
 		return null;
 	}
+};
+
+const youtubeAlbumBrowseUrl = (url: URL): string | null => {
+	if (!["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"].includes(url.hostname))
+		return null;
+
+	const parts = url.pathname.split("/").filter(Boolean);
+
+	if (parts[0] !== "browse" || !parts[1] || parts.length !== 2)
+		return null;
+
+	const id = parts[1].startsWith("VL") ? parts[1].slice(2) : parts[1];
+	const token = /^[\w-]{1,128}$/.test(id);
+
+	const album = token && (
+		(id.startsWith("MPREb_") && id.length > "MPREb_".length)
+		|| (id.startsWith("OLAK5uy_") && id.length > "OLAK5uy_".length)
+	);
+
+	return album ? url.href : null;
 };
 
 const soundCloudLink = (url: URL): boolean => {
@@ -64,6 +85,11 @@ const volnaMetadataUrl = (provider: MusicSourceId, query: string): string | null
 	url.hash = "";
 
 	if (provider === "youtube") {
+		const browse = youtubeAlbumBrowseUrl(url);
+
+		if (browse)
+			return browse;
+
 		const target = parseYouTubeUrl(url.href);
 
 		if (!target || target.kind === "album")
@@ -78,7 +104,7 @@ const volnaMetadataUrl = (provider: MusicSourceId, query: string): string | null
 	}
 
 	if (provider === "soundcloud")
-		return soundCloudLink(url) ? url.href : null;
+		return profileLikesUrl(url.href) ?? (soundCloudLink(url) ? url.href : null);
 
 	const target = classifyQuery(url.href);
 
@@ -231,6 +257,7 @@ const mapVolnaMetadata = (value: unknown, provider: MusicSourceId, url: string):
 		? parseSpotifyUrl(url)?.kind === "album"
 		: provider === "youtube"
 			? requested.searchParams.get("list")?.startsWith("OLAK5uy_") === true
+			|| youtubeAlbumBrowseUrl(requested) !== null
 			: provider === "yandex" && classifyQuery(url).kind === "album";
 
 	const collection = Array.isArray(value);

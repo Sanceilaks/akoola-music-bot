@@ -32,7 +32,7 @@ const configured = (provider: MusicSourceId) => {
 };
 
 describe("Volna album metadata", () => {
-	test("normalizes album links and keeps text queries and YouTube Music browse links off the metadata path", () => {
+	test("normalizes album links and keeps text queries off the metadata path", () => {
 		expect(volnaMetadataUrl("spotify", "https://open.spotify.com/intl-de/embed/album/Album123?si=tracking"))
 			.toBe("https://open.spotify.com/album/Album123");
 		expect(volnaMetadataUrl("spotify", "spotify:album:Album123")).toBe("https://open.spotify.com/album/Album123");
@@ -42,6 +42,10 @@ describe("Volna album metadata", () => {
 			.toBe("https://www.youtube.com/playlist?list=OLAK5uy_album");
 		expect(volnaMetadataUrl("yandex", "https://music.yandex.com/album/42?utm_source=share"))
 			.toBe("https://music.yandex.ru/album/42");
+		expect(volnaMetadataUrl("youtube", "https://music.youtube.com/browse/MPREb_album"))
+			.toBe("https://music.youtube.com/browse/MPREb_album");
+		expect(volnaMetadataUrl("youtube", "https://music.youtube.com/browse/OLAK5uy_album"))
+			.toBe("https://music.youtube.com/browse/OLAK5uy_album");
 		expect(volnaMetadataUrl("youtube", "https://music.youtube.com/browse/MPRE_album")).toBeNull();
 
 		for (const provider of ["youtube", "spotify", "soundcloud", "yandex"] as const)
@@ -51,6 +55,8 @@ describe("Volna album metadata", () => {
 	test("resolves collections in order and streams individual tracks for every provider without native lookups", async () => {
 		const cases = [
 			{ provider: "youtube", source: "youtube", url: "https://www.youtube.com/playlist?list=OLAK5uy_album", ids: ["Video2", "Video1", "Video2"],
+				tracks: ["https://www.youtube.com/watch?v=Video2", "https://www.youtube.com/watch?v=Video1", "https://www.youtube.com/watch?v=Video2"] },
+			{ provider: "youtube", source: "youtube", url: "https://music.youtube.com/browse/MPREb_album", ids: ["Video2", "Video1", "Video2"],
 				tracks: ["https://www.youtube.com/watch?v=Video2", "https://www.youtube.com/watch?v=Video1", "https://www.youtube.com/watch?v=Video2"] },
 			{ provider: "spotify", source: "spotify", url: "https://open.spotify.com/album/Album123", ids: ["Track2", "Track1", "Track2"],
 				tracks: ["https://open.spotify.com/track/Track2", "https://open.spotify.com/track/Track1", "https://open.spotify.com/track/Track2"] },
@@ -118,7 +124,8 @@ describe("Volna album metadata", () => {
 		for (const [provider, url] of [
 			["spotify", "https://open.spotify.com/album/Album123"],
 			["yandex", "https://music.yandex.ru/album/42"],
-			["youtube", "https://www.youtube.com/playlist?list=OLAK5uy_album"]
+			["youtube", "https://www.youtube.com/playlist?list=OLAK5uy_album"],
+			["youtube", "https://music.youtube.com/browse/MPREb_album"]
 		] as const) {
 			expect(() =>
 				mapVolnaMetadata([], provider, url)).toThrow(/album\.empty/);
@@ -133,7 +140,8 @@ describe("Volna album metadata", () => {
 		for (const [provider, url, code] of [
 			["spotify", "https://open.spotify.com/album/Album123", "spotify_album_incomplete"],
 			["yandex", "https://music.yandex.ru/album/42", "yandex_album_incomplete"],
-			["youtube", "https://www.youtube.com/playlist?list=OLAK5uy_album", "youtube_collection_incomplete"]
+			["youtube", "https://www.youtube.com/playlist?list=OLAK5uy_album", "youtube_collection_incomplete"],
+			["youtube", "https://music.youtube.com/browse/MPREb_album", "youtube_collection_incomplete"]
 		] as const) {
 			const config = configured(provider);
 			let calls = 0;
@@ -170,5 +178,35 @@ describe("Volna album metadata", () => {
 
 		expect(calls).toEqual(["https://volna.example", "https://second.example"]);
 		expect(result.tracks[0]).toMatchObject({ trackId: "Track1", source: "album", canonicalUrl: "https://open.spotify.com/track/Track1" });
+	});
+
+	test("resolves SoundCloud likes through Volna and keeps profile uploads on the native path", async () => {
+		const config = configured("soundcloud");
+		const likes = "https://m.soundcloud.com/listener/likes/?si=tracking";
+		const calls: string[] = [];
+
+		stubFetch(async (input) => {
+			const url = new URL(String(input));
+
+			expect(url.origin).toBe("https://volna.example");
+			calls.push(url.searchParams.get("url") ?? "");
+
+			return Response.json([
+				{ id: "20", source: "soundcloud", title: "Second", artist: "Artist" },
+				{ id: "10", source: "soundcloud", title: "First", artist: "Artist" },
+				{ id: "20", source: "soundcloud", title: "Second", artist: "Artist" }
+			]);
+		});
+
+		const result = await resolveMusic(likes, undefined, { config, bitrate: config.bitrate });
+
+		expect(calls).toEqual([likes]);
+		expect(result.tracks.map(({ canonicalUrl, source }) =>
+			[canonicalUrl, source])).toEqual([
+			["https://api.soundcloud.com/tracks/20", "playlist"],
+			["https://api.soundcloud.com/tracks/10", "playlist"],
+			["https://api.soundcloud.com/tracks/20", "playlist"]
+		]);
+		expect(volnaMetadataUrl("soundcloud", "https://soundcloud.com/listener/tracks")).toBeNull();
 	});
 });

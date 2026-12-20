@@ -228,8 +228,8 @@ esac
 			expect(calls[2]).toEndWith(`-- ${likes}`);
 			expect(calls[4]).toEndWith(`-- ${uploadsUrl}`);
 
-			expect(await resolveMusic(bareProfile, undefined, inheritedVolna)).toEqual(liked);
-			expect(await resolveMusic(likes, undefined, inheritedVolna)).toEqual(liked);
+			expect(await resolveMusic(uploadsUrl, undefined, inheritedVolna)).toEqual(uploads);
+			expect((await readFile(join(directory, "calls"), "utf8")).trim().split("\n")).toHaveLength(6);
 		} finally {
 			if (originalBinary === undefined)
 				delete process.env.YT_DLP_BIN;
