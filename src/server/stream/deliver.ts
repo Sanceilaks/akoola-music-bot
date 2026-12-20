@@ -106,7 +106,13 @@ const openProviderAudio = async (
 								if (!plan.streamer)
 									throw userError("admin.streamerMissing");
 
-								return openVolna(plan.streamer, plan.proxy, mediaUrl, child, timeout, { config, provider });
+								const { streamer } = plan;
+
+								if (provider === "spotify" && config.providers.spotify.localVolnaMatch && options.matchLegacyUrl)
+									return openLegacy(startup, (url) =>
+										openVolna(streamer, plan.proxy, url, child, timeout, { config, provider: "youtube" }));
+
+								return openVolna(streamer, plan.proxy, mediaUrl, child, timeout, { config, provider });
 							}
 
 							case "raw-link":

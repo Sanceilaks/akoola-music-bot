@@ -504,8 +504,8 @@ const runDiagnosticStep = async (
 		const routeProvider: MusicProviderId = step === "match" ? "youtube" : provider;
 
 		const keepSpotifyTrack = step === "match" && !!cursor.trackId
-			&& config.providers.spotify.streaming?.some((entry) =>
-				entry.mode === "volna");
+			&& plansFor(config, "spotify", "").some((plan) =>
+				plan.mode === "volna");
 
 		try {
 			const found

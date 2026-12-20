@@ -32,4 +32,4 @@ Akoola obtains access tokens from `accounts.spotify.com` through the Spotify **M
 
 Akoola renews and retries a rejected access token once before playback begins. Permission failures are not retried. Token scopes, the account country, and Spotify's application access rules can still restrict catalog access.
 
-A Volna streaming entry receives the Spotify track URL. Volna matches it against SoundCloud first, then YouTube. Akoola retains the Spotify identity and display metadata. Local yt-dlp and YDLS entries still use Akoola's YouTube Music matching. If both types of entries are configured, their work can overlap during the race.
+A Volna streaming entry receives the Spotify track URL. Volna matches it against SoundCloud first, then YouTube. **Match on YouTube before Volna** instead runs Akoola's YouTube Music match and sends the accepted YouTube URL to Volna without a Spotify token. If that match finds nothing, playback fails. Akoola retains the Spotify identity and display metadata. Local yt-dlp and YDLS entries still use Akoola's YouTube Music matching. If both types of entries are configured, their work can overlap during the race.

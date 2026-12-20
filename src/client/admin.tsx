@@ -917,6 +917,7 @@ const SourceCard = ({
 	const [clearRefresh, setClearRefresh] = useState(false);
 	const [streaming, setStreaming] = useState(provider.streaming);
 	const [metadataSource, setMetadataSource] = useState(provider.metadataSource);
+	const [localVolnaMatch, setLocalVolnaMatch] = useState(provider.localVolnaMatch);
 
 	const volnaServers = config.streamers.filter((item) =>
 		item.kind === "volna" && (item.trustCredentials || (provider.id !== "yandex" && provider.id !== "spotify")));
@@ -934,6 +935,11 @@ const SourceCard = ({
 
 	const defaultMode = defaultVolnaServers.length ? "volna" : defaultStreamingMode(provider.id);
 
+	const usesVolnaStreaming = streaming === null
+		? defaultVolnaServers.length > 0
+		: streaming.some((entry) =>
+			entry.mode === "volna");
+
 	useEffect(() => {
 		setEnabled(provider.enabled);
 		setProxy(provider.proxy);
@@ -942,6 +948,7 @@ const SourceCard = ({
 		setClientId(provider.clientId);
 		setStreaming(provider.streaming);
 		setMetadataSource(provider.metadataSource);
+		setLocalVolnaMatch(provider.localVolnaMatch);
 		setSecret("");
 		setClearSecret(false);
 		setRefresh("");
@@ -1091,8 +1098,20 @@ const SourceCard = ({
 				: null}
 			<SettingsSection
 				title={t("admin.sectionStreaming")}
-				description={t(provider.id === "spotify" ? "admin.spotifyStreamingHelp" : "admin.streamingHelp")}
+				description={t(provider.id === "spotify" && usesVolnaStreaming ? "admin.spotifyStreamingHelp" : "admin.streamingHelp")}
 			>
+				{provider.id === "spotify" && usesVolnaStreaming
+					? (
+						<Field label={t("admin.localVolnaMatch")} hint={t("admin.localVolnaMatchHint")}>
+							<Switch
+								id="spotify-local-volna-match"
+								checked={localVolnaMatch}
+								onCheckedChange={setLocalVolnaMatch}
+								aria-label={t("admin.localVolnaMatch")}
+							/>
+						</Field>
+					)
+					: null}
 				{streaming === null
 					? (
 						<p className="text-sm text-muted-foreground">
@@ -1225,7 +1244,8 @@ const SourceCard = ({
 							refreshToken: provider.id === "spotify" ? refresh : undefined,
 							clearRefreshToken: provider.id === "spotify" ? clearRefresh : undefined,
 							streaming,
-							metadataSource
+							metadataSource,
+							localVolnaMatch: provider.id === "spotify" ? localVolnaMatch : undefined
 						})
 					)}
 			>

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defaultConfig } from "../src/server/config/model";
+import { defaultConfig, normalizeConfig, publicConfig, saveProvider, upsertStreamer } from "../src/server/config/model";
 import {
 	cachedMatch,
 	clearSpotifyMatchCache,
@@ -127,5 +127,139 @@ dd if=/dev/zero bs=1024 count=1 2>/dev/null
 
 			await rm(directory, { recursive: true, force: true });
 		}
+	});
+
+	test("sends a locally matched YouTube URL to Volna and retries the next candidate", async () => {
+		const originalFetch = globalThis.fetch;
+		const calls: { url: string | null; spotifyToken: string | null }[] = [];
+
+		globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = new URL(String(input));
+
+			calls.push({
+				url: url.searchParams.get("url"),
+				spotifyToken: new Headers(init?.headers).get("X-Spotify-Token")
+			});
+
+			if (url.searchParams.get("url")?.includes("first"))
+				return new Response("nope", { status: 502 });
+
+			return new Response(new ReadableStream({
+				start: (controller) =>
+					controller.enqueue(new TextEncoder().encode("ID3audio"))
+			}));
+		}, { preconnect: originalFetch.preconnect });
+
+		let config = upsertStreamer(defaultConfig(), {
+			name: "Gateway",
+			kind: "volna",
+			baseUrl: "https://volna.example",
+			trustCredentials: true
+		});
+
+		config = saveProvider(config, {
+			id: "spotify",
+			enabled: true,
+			proxy: "direct",
+			clientId: "volna-test",
+			clientSecret: "client-secret",
+			localVolnaMatch: true,
+			streaming: [{ mode: "volna", proxy: "direct", streamerId: config.streamers[0]!.id }]
+		});
+
+		try {
+			const audio = await openProviderAudio(
+				config,
+				"spotify",
+				"https://open.spotify.com/track/abc",
+				new AbortController().signal,
+				undefined,
+				{
+					matchLegacyUrl: async () =>
+						[
+							"https://www.youtube.com/watch?v=first",
+							"https://www.youtube.com/watch?v=second"
+						]
+				}
+			);
+
+			expect(calls).toEqual([
+				{ url: "https://www.youtube.com/watch?v=first", spotifyToken: null },
+				{ url: "https://www.youtube.com/watch?v=second", spotifyToken: null }
+			]);
+
+			audio.body?.cancel();
+			await audio.remove?.();
+		} finally {
+			globalThis.fetch = originalFetch;
+		}
+	});
+
+	test("does not send the Spotify URL to Volna when local matching finds nothing", async () => {
+		const originalFetch = globalThis.fetch;
+		let streamed = false;
+
+		globalThis.fetch = Object.assign(async () => {
+			streamed = true;
+
+			return new Response("unexpected", { status: 500 });
+		}, { preconnect: originalFetch.preconnect });
+
+		let config = upsertStreamer(defaultConfig(), {
+			name: "Gateway",
+			kind: "volna",
+			baseUrl: "https://volna.example",
+			trustCredentials: true
+		});
+
+		config = saveProvider(config, {
+			id: "spotify",
+			enabled: true,
+			proxy: "direct",
+			clientId: "volna-test",
+			clientSecret: "client-secret",
+			localVolnaMatch: true,
+			streaming: [{ mode: "volna", proxy: "direct", streamerId: config.streamers[0]!.id }]
+		});
+
+		try {
+			await expect(openProviderAudio(
+				config,
+				"spotify",
+				"https://open.spotify.com/track/abc",
+				new AbortController().signal,
+				undefined,
+				{
+					matchLegacyUrl: async () =>
+						[]
+				}
+			)).rejects.toMatchObject({ userKey: "stream.allFailed", userParams: { reasons: "spotify.noMatch" } });
+			expect(streamed).toBe(false);
+		} finally {
+			globalThis.fetch = originalFetch;
+		}
+	});
+});
+
+describe("Spotify local Volna match setting", () => {
+	test("defaults off and stays on Spotify only", () => {
+		expect(defaultConfig().providers.spotify.localVolnaMatch).toBe(false);
+		expect(normalizeConfig({ version: 1, providers: { spotify: {} } }).providers.spotify.localVolnaMatch).toBe(false);
+		expect(normalizeConfig({
+			version: 1,
+			providers: { spotify: { localVolnaMatch: true }, youtube: { localVolnaMatch: true } }
+		}).providers).toMatchObject({
+			spotify: { localVolnaMatch: true },
+			youtube: { localVolnaMatch: false }
+		});
+
+		const saved = saveProvider(defaultConfig(), {
+			id: "spotify", enabled: true, proxy: "inherit", localVolnaMatch: true
+		});
+
+		expect(saved.providers.spotify.localVolnaMatch).toBe(true);
+		expect(publicConfig(saved).providers.find((provider) =>
+			provider.id === "spotify")?.localVolnaMatch).toBe(true);
+		expect(saveProvider(saved, { id: "spotify", enabled: true, proxy: "inherit" }).providers.spotify.localVolnaMatch).toBe(true);
 	});
 });

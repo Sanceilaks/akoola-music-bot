@@ -96,6 +96,7 @@ type PublicProvider = {
 	refreshConfigured: boolean;
 	clientId: string;
 	metadataSource: MetadataSource;
+	localVolnaMatch: boolean;
 	streamingModes: StreamMode[];
 	defaultStreamingMode: StreamMode;
 	streaming: PublicStreaming[] | null;
@@ -301,6 +302,7 @@ type TSharkord = {
 				refreshToken?: string;
 				clearRefreshToken?: boolean;
 				metadataSource?: MetadataSource;
+				localVolnaMatch?: boolean;
 				streaming?: {
 					id?: string;
 					mode: StreamMode;

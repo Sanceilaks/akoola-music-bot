@@ -234,7 +234,11 @@ describe("settings backup files", () => {
 			value.config = { version: 1, bitrate: "64k" };
 		});
 
-		expect((await readSettingsBackup(minimal)).config).toMatchObject({ bitrate: "64k", searchResultLimit: 20 });
+		expect((await readSettingsBackup(minimal)).config).toMatchObject({
+			bitrate: "64k",
+			searchResultLimit: 20,
+			providers: { spotify: { localVolnaMatch: false } }
+		});
 
 		const malformed = [
 			{ ...configured(), proxies: [configured().proxies[0], configured().proxies[0]] },

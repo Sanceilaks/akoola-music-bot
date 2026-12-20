@@ -72,6 +72,7 @@ type StoredProvider = {
 	refreshToken: string;
 	streaming: StoredStreaming[] | null;
 	metadataSource: MetadataSource;
+	localVolnaMatch: boolean;
 };
 
 type StoredConfig = {
@@ -147,6 +148,7 @@ type PublicProvider = {
 	clientId: string;
 	streaming: PublicStreaming[] | null;
 	metadataSource: MetadataSource;
+	localVolnaMatch: boolean;
 	streamingModes: StreamMode[];
 	defaultStreamingMode: StreamMode;
 	defaultStreaming: boolean;
@@ -255,7 +257,8 @@ const emptyProvider = (): StoredProvider =>
 		clientSecret: "",
 		refreshToken: "",
 		streaming: null,
-		metadataSource: "inherit"
+		metadataSource: "inherit",
+		localVolnaMatch: false
 	});
 
 const defaultUsque = (): StoredUsque =>
@@ -440,7 +443,8 @@ const normalizeProvider = (value: unknown, provider: MusicProviderId): StoredPro
 		streaming: normalizeStreaming(value.streaming, provider),
 		metadataSource: value.metadataSource !== undefined
 			? normalizeMetadataSource(value.metadataSource)
-			: migrateMetadataSource(value.metadataStreamerId)
+			: migrateMetadataSource(value.metadataStreamerId),
+		localVolnaMatch: provider === "spotify" && value.localVolnaMatch === true
 	};
 };
 
@@ -931,6 +935,7 @@ const publicConfig = (config: StoredConfig): PublicConfig =>
 				refreshConfigured: id === "spotify" && provider.refreshToken.trim().length > 0,
 				clientId: id === "spotify" ? provider.clientId : "",
 				metadataSource: provider.metadataSource,
+				localVolnaMatch: id === "spotify" && provider.localVolnaMatch,
 				streaming: usesDefaultStreaming(provider)
 					? null
 					: entries.map((entry) =>
@@ -1425,6 +1430,7 @@ type ProviderInput = {
 	clearRefreshToken?: boolean;
 	streaming?: StreamingInput[] | null;
 	metadataSource?: MetadataSource;
+	localVolnaMatch?: boolean;
 };
 
 const saveGeneral = (
@@ -1519,6 +1525,9 @@ const saveProvider = (config: StoredConfig, input: ProviderInput): StoredConfig 
 
 		current.clientSecret = keepSecret(input.clientSecret, input.clearClientSecret, current.clientSecret);
 		current.refreshToken = keepSecret(input.refreshToken, input.clearRefreshToken, current.refreshToken);
+
+		if (input.localVolnaMatch !== undefined)
+			current.localVolnaMatch = input.localVolnaMatch === true;
 	}
 
 	current.streaming
