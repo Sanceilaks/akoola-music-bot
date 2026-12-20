@@ -59,13 +59,24 @@ const soundCloudLink = (url: URL): boolean => {
 	if (["api.soundcloud.com", "api-v2.soundcloud.com"].includes(url.hostname))
 		return parts.length === 2 && ["tracks", "playlists"].includes(parts[0] ?? "");
 
-	if (url.hostname === "on.soundcloud.com")
+	if (url.hostname === "on.soundcloud.com" || url.hostname === "snd.sc" || url.hostname === "www.snd.sc")
 		return parts.length === 1;
 
 	return ["soundcloud.com", "www.soundcloud.com", "m.soundcloud.com"].includes(url.hostname)
 		&& parts.length >= 2 && !["stations", "discover"].includes(parts[0] ?? "")
 		&& !["tracks", "albums", "likes", "reposts", "spotlight", "comments"].includes(parts[1] ?? "")
 		&& (parts[1] === "sets" ? parts.length >= 3 : parts.length <= 3);
+};
+
+const soundCloudProfileFeed = (url: URL): boolean => {
+	if (!["soundcloud.com", "www.soundcloud.com", "m.soundcloud.com"].includes(url.hostname))
+		return false;
+
+	const parts = url.pathname.split("/").filter(Boolean);
+
+	return parts.length === 2
+		&& !!parts[0]
+		&& ["tracks", "albums", "reposts", "spotlight"].includes(parts[1] ?? "");
 };
 
 const volnaMetadataUrl = (provider: MusicSourceId, query: string): string | null => {
@@ -104,7 +115,8 @@ const volnaMetadataUrl = (provider: MusicSourceId, query: string): string | null
 	}
 
 	if (provider === "soundcloud")
-		return profileLikesUrl(url.href) ?? (soundCloudLink(url) ? url.href : null);
+		return profileLikesUrl(url.href)
+			?? (soundCloudProfileFeed(url) || soundCloudLink(url) ? url.href : null);
 
 	const target = classifyQuery(url.href);
 
@@ -118,6 +130,9 @@ const volnaMetadataUrl = (provider: MusicSourceId, query: string): string | null
 
 	if (target.kind === "playlist")
 		return `https://music.yandex.ru/users/${encodeURIComponent(target.owner)}/playlists/${target.playlistKind}`;
+
+	if (target.kind === "playlistUuid")
+		return `https://music.yandex.ru/playlists/${encodeURIComponent(target.uuid)}`;
 
 	return null;
 };
