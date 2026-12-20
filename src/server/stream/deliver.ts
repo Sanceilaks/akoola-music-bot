@@ -12,10 +12,10 @@ const START_TIMEOUT_MS = 20_000;
 
 type AudioOptions = {
 	resolveRaw?: RawLinkResolver;
-	matchLegacyUrl?: (signal: AbortSignal) => Promise<string>;
+	matchLegacyUrl?: (signal: AbortSignal) => Promise<string | readonly string[]>;
 };
 
-const waitForMatch = async (match: Promise<string>, signal: AbortSignal): Promise<string> => {
+const waitForMatch = async <T>(match: Promise<T>, signal: AbortSignal): Promise<T> => {
 	signal.throwIfAborted();
 
 	let stop: () => void = () => {};
@@ -56,15 +56,40 @@ const openProviderAudio = async (
 		})]));
 
 	const matchAbort = new AbortController();
-	let match: Promise<string> | undefined;
+	let match: Promise<string[]> | undefined;
 
-	const resolveLegacyUrl = (startup: AbortSignal): Promise<string> => {
+	const resolveLegacyUrls = (startup: AbortSignal): Promise<string[]> => {
 		if (!options.matchLegacyUrl)
-			return Promise.resolve(mediaUrl);
+			return Promise.resolve([mediaUrl]);
 
-		match ??= options.matchLegacyUrl(AbortSignal.any([signal, matchAbort.signal]));
+		match ??= options.matchLegacyUrl(AbortSignal.any([signal, matchAbort.signal])).then((value) =>
+			typeof value === "string" ? [value] : [...value]);
 
 		return waitForMatch(match, startup);
+	};
+
+	const openLegacy = async <T>(
+		startup: AbortSignal,
+		open: (url: string) => Promise<T>
+	): Promise<T> => {
+		const urls = await resolveLegacyUrls(startup);
+		let failure: unknown;
+
+		if (urls.length === 0)
+			throw userError("spotify.noMatch");
+
+		for (const url of urls)
+			try {
+				return await open(url);
+			} catch (error) {
+				if (startup.aborted)
+					throw error;
+
+				failure = error;
+				log?.error("Matched recording failed to open", failureLine(error));
+			}
+
+		throw failure;
 	};
 
 	const winner = await firstAudio(
@@ -91,19 +116,18 @@ const openProviderAudio = async (
 								return openRawLinkPlan(plan.proxy, options.resolveRaw, startup, child);
 
 							case "ydls": {
-								if (!plan.streamer)
+								const { streamer } = plan;
+
+								if (!streamer)
 									throw userError("admin.streamerMissing");
 
-								const url = await resolveLegacyUrl(startup);
-
-								return openYdls(plan.streamer.baseUrl, plan.streamer.headers, url, plan.proxy, child, timeout);
+								return openLegacy(startup, (url) =>
+									openYdls(streamer.baseUrl, streamer.headers, url, plan.proxy, child, timeout));
 							}
 
-							case "yt-dlp": {
-								const url = await resolveLegacyUrl(startup);
-
-								return openYtDlp(url, plan.proxy, child, timeout, config.ytDlpCookies);
-							}
+							case "yt-dlp":
+								return openLegacy(startup, (url) =>
+									openYtDlp(url, plan.proxy, child, timeout, config.ytDlpCookies));
 						}
 					})().catch((error: unknown) => {
 						if (timeout.aborted && !child.aborted)

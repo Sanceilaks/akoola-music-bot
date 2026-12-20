@@ -3,7 +3,7 @@ import { resolveMetadataProxy, type StoredConfig } from "../config/model";
 import { userError } from "../../i18n/text";
 import { technicalDetail } from "../net/error-detail";
 import { cancellableFetch, createFetch, metadataSignal, proxyKey } from "../net/fetch";
-import type { Recording } from "../match/recording";
+import { coreTitle, type Recording } from "../match/recording";
 import { openProviderAudio } from "../stream/deliver";
 import { blankTrack, type LoadedTracks, type MusicSource, type PlayableTrack, type PlaybackRuntime } from "./types";
 
@@ -447,21 +447,21 @@ const searchVideoItems = async (
 		if (!video.video_id || !rawTitle || duration <= 0)
 			return [];
 
-		const cleaned = rawTitle
-			.replace(
-				/\s*[[(](?:official\s+)?(?:music\s+video|audio|video|lyric\s+video|lyrics)[\])]/gi,
-				""
-			)
-			.trim();
-
+		const cleaned = coreTitle(rawTitle);
 		const separator = /\s+[-–—]\s+/.exec(cleaned);
+
+		const channel = video.author?.name
+			?.replace(/\s*-\s*Topic$/i, "")
+			.replace(/vevo$/i, "")
+			.replace(/\s+official$/i, "")
+			.trim();
 
 		const artist = separator
 			? cleaned.slice(0, separator.index).trim()
-			: video.author?.name?.replace(/\s*-\s*Topic$/i, "").trim();
+			: channel;
 
 		const title = separator
-			? cleaned.slice(separator.index + separator[0].length).trim()
+			? coreTitle(cleaned.slice(separator.index + separator[0].length))
 			: cleaned;
 
 		return [

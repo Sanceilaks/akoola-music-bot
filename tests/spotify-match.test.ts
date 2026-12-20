@@ -1,0 +1,131 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { defaultConfig } from "../src/server/config/model";
+import {
+	cachedMatch,
+	clearSpotifyMatchCache,
+	fromTrack,
+	matchQuery,
+	recordingOf,
+	rememberMatch
+} from "../src/server/sources/spotify";
+import { blankTrack } from "../src/server/sources/types";
+import { openProviderAudio } from "../src/server/stream/deliver";
+
+afterEach(() => {
+	clearSpotifyMatchCache();
+});
+
+describe("Spotify match inputs", () => {
+	test("keeps the Spotify title when an artist name contains an em dash", () => {
+		const track = fromTrack(
+			{
+				id: "abc",
+				name: "Nightcall",
+				duration_ms: 258000,
+				artists: [{ name: "Kavinsky — Live Band" }],
+				album: { name: "OutRun" }
+			},
+			"link"
+		);
+
+		expect(track).not.toBeNull();
+
+		if (!track)
+			return;
+
+		expect(track.title).toBe("Nightcall");
+		expect(recordingOf(track).title).toBe("Nightcall");
+		expect(matchQuery(track)).toBe("Kavinsky — Live Band Nightcall");
+	});
+
+	test("searches with the primary artist and a cleaned title", () => {
+		const track = blankTrack({
+			sourceId: "spotify",
+			trackId: "abc",
+			label: "Kavinsky — Nightcall (feat. Lovefoxxx) - Remastered 2011",
+			title: "Nightcall (feat. Lovefoxxx) - Remastered 2011",
+			coverUrl: null,
+			durationSeconds: 258,
+			source: "link",
+			artists: ["Kavinsky", "Lovefoxxx"]
+		});
+
+		expect(matchQuery(track)).toBe("Kavinsky Nightcall");
+	});
+
+	test("reuses a cached match list for the same Spotify track", () => {
+		rememberMatch("abc", [
+			"https://www.youtube.com/watch?v=first",
+			"https://www.youtube.com/watch?v=second"
+		]);
+
+		expect(cachedMatch("abc")).toEqual([
+			"https://www.youtube.com/watch?v=first",
+			"https://www.youtube.com/watch?v=second"
+		]);
+		expect(cachedMatch("other")).toBeNull();
+	});
+});
+
+describe("Spotify match playback", () => {
+	test("opens the next accepted candidate when the first recording cannot start", async () => {
+		const directory = await mkdtemp(join(tmpdir(), "akoola-spotify-match-"));
+		const binary = join(directory, "yt-dlp");
+		const calls = join(directory, "calls");
+		const previous = process.env.YT_DLP_BIN;
+
+		await Bun.write(binary, `#!/bin/sh
+url=""
+for arg in "$@"; do
+  url="$arg"
+done
+printf '%s\\n' "$url" >> "${calls}"
+case "$url" in
+  *first*) exit 1 ;;
+esac
+printf 'ID3'
+dd if=/dev/zero bs=1024 count=1 2>/dev/null
+`);
+		await Bun.spawn(["chmod", "+x", binary]).exited;
+		process.env.YT_DLP_BIN = binary;
+
+		const config = defaultConfig();
+
+		config.providers.spotify.streaming = [{ id: "local", mode: "yt-dlp", proxy: "direct", streamerId: null }];
+
+		try {
+			const audio = await openProviderAudio(
+				config,
+				"spotify",
+				"https://open.spotify.com/track/abc",
+				new AbortController().signal,
+				undefined,
+				{
+					matchLegacyUrl: async () =>
+						[
+							"https://www.youtube.com/watch?v=first",
+							"https://www.youtube.com/watch?v=second"
+						]
+				}
+			);
+
+			expect((await readFile(calls, "utf8")).trim().split("\n")).toEqual([
+				"https://www.youtube.com/watch?v=first",
+				"https://www.youtube.com/watch?v=second"
+			]);
+
+			audio.body?.cancel();
+			await audio.remove?.();
+		} finally {
+			if (previous === undefined)
+				delete process.env.YT_DLP_BIN;
+			else
+				process.env.YT_DLP_BIN = previous;
+
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
+});

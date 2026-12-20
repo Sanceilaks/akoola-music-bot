@@ -110,6 +110,7 @@ describe("provider urls and metadata", () => {
 			sourceId: "spotify",
 			trackId: "abc",
 			label: "Artist — Song",
+			title: "Song",
 			artists: ["Artist"],
 			album: "Album",
 			isrc: "USAAA0000001",
