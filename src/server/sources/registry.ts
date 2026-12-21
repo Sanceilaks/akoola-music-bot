@@ -44,7 +44,8 @@ const selectSource = (query: string, sourceId: string | undefined): MusicSourceI
 const resolveMusic = async (
 	query: string,
 	sourceId: string | undefined,
-	runtime: PlaybackRuntime
+	runtime: PlaybackRuntime,
+	signal?: AbortSignal
 ): Promise<LoadedTracks> => {
 	const id = selectSource(query, sourceId);
 
@@ -54,9 +55,11 @@ const resolveMusic = async (
 	const connections = resolveMetadataStreamerIds(runtime.config, id);
 	const mediaUrl = connections.length && source.claim(query) ? volnaMetadataUrl(id, query) : null;
 
+	signal?.throwIfAborted();
+
 	const loaded = await (mediaUrl
 		? resolveWithVolna(runtime.config, id, mediaUrl, connections)
-		: source.resolve(query, runtime));
+		: source.resolve(query, runtime, undefined, signal));
 
 	if (id !== "youtube")
 		return loaded;

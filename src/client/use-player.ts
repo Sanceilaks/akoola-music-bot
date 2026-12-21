@@ -279,6 +279,8 @@ const usePlayer = () => {
 
 					if (searchAction)
 						setSearchError(getErrorMessage(err));
+
+					void refreshPlayer();
 				}
 			} finally {
 				setIsBusy(false);

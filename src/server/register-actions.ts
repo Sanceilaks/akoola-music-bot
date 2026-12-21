@@ -10,7 +10,7 @@ import { assertFfmpegReady } from "./ffmpeg-status";
 import { resolveMusic, searchMusic } from "./sources/registry";
 import { createSearchResults } from "./search-results";
 import { createSearchRequests } from "./search-requests";
-import { buildActionResult, channelHasLivePlayback, requireVoiceChannelId } from "./channel-runtime";
+import { buildActionResult, channelHasLivePlayback, requestChannelStop, requireVoiceChannelId } from "./channel-runtime";
 import type { PlaybackSettings, TMusicContext } from "./context";
 import {
 	consumeSkips,
@@ -82,7 +82,7 @@ const registerPlayerActions = (
 				throw userError("source.disabled");
 
 			const message = await withChannelLock(channelId, () =>
-				queueOrStart(ctx, channelId, [track], invoker.userId, options)
+				queueOrStart(ctx, channelId, [track], invoker.userId, options, invoker.signal)
 			);
 
 			return buildActionResult(ctx, message, channelId);
@@ -111,14 +111,14 @@ const registerPlayerActions = (
 
 			const options = getPlaybackSettings();
 
-			const loaded = await resolveMusic(payload.query, payload.source, options).catch((error: unknown) => {
+			const loaded = await resolveMusic(payload.query, payload.source, options, invoker.signal).catch((error: unknown) => {
 				ctx.logger.error("Music request failed", failureLine(error));
 
 				throw error;
 			});
 
 			const message = await withChannelLock(channelId, () =>
-				queueOrStart(ctx, channelId, loaded.tracks, invoker.userId, options)
+				queueOrStart(ctx, channelId, loaded.tracks, invoker.userId, options, invoker.signal)
 			);
 
 			return buildActionResult(ctx, message, channelId, loaded.title);
@@ -219,7 +219,7 @@ const registerPlayerActions = (
 			beginSkip(getState(channelId));
 
 			const message = await withChannelLock(channelId, () =>
-				consumeSkips(ctx, channelId, options)
+				consumeSkips(ctx, channelId, options, invoker.signal)
 			);
 
 			return buildActionResult(ctx, message, channelId);
@@ -255,7 +255,7 @@ const registerPlayerActions = (
 					retireLivePlayback(ctx, channelId);
 				}
 
-				return startMusicStream(ctx, channelId, selectedItem, options);
+				return startMusicStream(ctx, channelId, selectedItem, options, 0, invoker.signal);
 			});
 
 			return buildActionResult(ctx, message, channelId);
@@ -349,19 +349,8 @@ const registerPlayerActions = (
 				"voice.stop"
 			);
 
-			await withChannelLock(channelId, () => {
-				const state = getExistingState(channelId);
-
-				if (!state)
-					return;
-
-				state.skipWaiters = 0;
-				state.queue = [];
-				state.failedTracks.clear();
-				state.fastFails = 0;
-				state.playbackError = null;
-				retireLivePlayback(ctx, channelId);
-			});
+			requestChannelStop(ctx, channelId, true);
+			await withChannelLock(channelId, () => {});
 
 			return buildActionResult(ctx, text("stop.done"), channelId);
 		}

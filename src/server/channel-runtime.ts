@@ -164,12 +164,15 @@ const requestChannelStop = (
 	if (clearQueue) {
 		state.queue = [];
 		state.failedTracks.clear();
+		state.fastFails = 0;
+		state.playbackError = null;
 	}
 
 	const interrupted = clearQueue ? null : state.currentTrack;
 
 	state.currentTrack = null;
 	state.playbackStartedAtEpochMs = null;
+	publishPlayerState(ctx, channelId);
 
 	void withChannelLock(channelId, () => {
 		if (getExistingState(channelId) !== state)

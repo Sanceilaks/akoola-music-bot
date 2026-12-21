@@ -91,7 +91,8 @@ const startMusicStream = async (
 	channelId: number,
 	track: QueueItem,
 	options: PlaybackSettings,
-	failedStarts = 0
+	failedStarts = 0,
+	signal?: AbortSignal
 ): Promise<UserText> => {
 	const state = getState(channelId);
 
@@ -124,8 +125,11 @@ const startMusicStream = async (
 		if (state.ffmpegEpoch === generation)
 			state.ffmpegEpoch += 1;
 
-		if (state.skipWaiters > 0 && state.endAction !== "stop")
-			completeQueueTrack(channelId, track, "skipped");
+		if (state.endAction !== "stop")
+			if (state.skipWaiters > 0)
+				completeQueueTrack(channelId, track, "skipped");
+			else if (track.sourceId !== "local" && !state.queue.includes(track))
+				state.queue.unshift(identifyQueueItem(state, track));
 
 		releaseOwnedResources(ctx, channelId, state);
 		state.currentTrack = null;
@@ -138,9 +142,12 @@ const startMusicStream = async (
 	const audioAbort = new AbortController();
 
 	const watchAbort = setInterval(() => {
-		if (!stillCurrent() || state.skipWaiters > 0 || state.endAction === "stop")
+		if (!stillCurrent() || state.skipWaiters > 0 || state.endAction === "stop" || signal?.aborted)
 			audioAbort.abort();
 	}, 40);
+
+	if (signal?.aborted)
+		audioAbort.abort();
 
 	const metadataRequest
 		= track.sourceId === "yandex"
@@ -170,7 +177,7 @@ const startMusicStream = async (
 			reopen: audio.reopen ?? null
 		};
 
-		if (!stillCurrent() || audioAbort.signal.aborted)
+		if (!stillCurrent() || audioAbort.signal.aborted || signal?.aborted)
 			return cancelStart(null);
 
 		const playing = audio.preview
@@ -264,7 +271,7 @@ const startMusicStream = async (
 		});
 		state.ffmpegProcess = spawned;
 
-		if (!stillCurrent())
+		if (!stillCurrent() || signal?.aborted)
 			return cancelStart(spawned);
 
 		const handle = ctx.voice.createStream({
@@ -286,7 +293,7 @@ const startMusicStream = async (
 		};
 		producer.observer.on("close", state.producerCloseHandler);
 
-		if (!stillCurrent())
+		if (!stillCurrent() || signal?.aborted)
 			return cancelStart(spawned);
 
 		state.playbackStartedAtEpochMs = Date.now();
@@ -301,7 +308,7 @@ const startMusicStream = async (
 
 		return text("now.playing", { label: playing.label });
 	} catch (error) {
-		if (!stillCurrent() || audioAbort.signal.aborted || state.skipWaiters > 0)
+		if (!stillCurrent() || audioAbort.signal.aborted || signal?.aborted || state.skipWaiters > 0)
 			return cancelStart(spawned);
 
 		if (state.ffmpegEpoch === generation)
@@ -324,7 +331,7 @@ const startMusicStream = async (
 		releaseOwnedResources(ctx, channelId, state);
 
 		if (nextItem)
-			return startMusicStream(ctx, channelId, nextItem, options, state.fastFails);
+			return startMusicStream(ctx, channelId, nextItem, options, state.fastFails, signal);
 
 		state.endAction = "stop";
 		publishPlayerState(ctx, channelId);
@@ -400,7 +407,8 @@ const finishTrack = async (
 const playNextInQueue = async (
 	ctx: TMusicContext,
 	channelId: number,
-	options: PlaybackSettings
+	options: PlaybackSettings,
+	signal?: AbortSignal
 ): Promise<UserText> => {
 	const nextItem = takeNextFromQueue(channelId, true);
 
@@ -410,7 +418,7 @@ const playNextInQueue = async (
 		return text("queue.empty");
 	}
 
-	return startMusicStream(ctx, channelId, nextItem, options);
+	return startMusicStream(ctx, channelId, nextItem, options, 0, signal);
 };
 
 const retireLivePlayback = (ctx: TCleanupContext, channelId: number): void => {
@@ -427,7 +435,8 @@ const retireLivePlayback = (ctx: TCleanupContext, channelId: number): void => {
 const consumeSkips = async (
 	ctx: TMusicContext,
 	channelId: number,
-	options: PlaybackSettings
+	options: PlaybackSettings,
+	signal?: AbortSignal
 ): Promise<UserText> => {
 	const state = getState(channelId);
 	const skips = claimSkips(state);
@@ -448,7 +457,7 @@ const consumeSkips = async (
 			completeQueueTrack(channelId, takeNextFromQueue(channelId), "skipped");
 	}
 
-	return playNextInQueue(ctx, channelId, options);
+	return playNextInQueue(ctx, channelId, options, signal);
 };
 
 const formatClock = (seconds: number): string => {
@@ -585,7 +594,8 @@ const queueOrStart = async (
 	channelId: number,
 	tracks: readonly PlayableTrack[],
 	invokerUserId: number,
-	options: PlaybackSettings
+	options: PlaybackSettings,
+	signal?: AbortSignal
 ): Promise<UserText> => {
 	const state = getState(channelId);
 	const [first, ...rest] = tracks;
@@ -621,7 +631,7 @@ const queueOrStart = async (
 			for (const track of tracks)
 				enqueueTrack(channelId, track, invokerUserId);
 
-			const started = await startMusicStream(ctx, channelId, intro, options);
+			const started = await startMusicStream(ctx, channelId, intro, options, 0, signal);
 			const label = String(started.params?.label ?? "");
 
 			if (label !== intro.label)
@@ -646,7 +656,9 @@ const queueOrStart = async (
 		ctx,
 		channelId,
 		firstItem,
-		options
+		options,
+		0,
+		signal
 	);
 
 	return rest.length === 0
