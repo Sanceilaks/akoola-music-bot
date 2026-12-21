@@ -188,6 +188,7 @@
   "admin.refreshSaved": "A refresh token is saved.",
   "admin.refreshToken": "Spotify refresh token",
   "admin.save": "Save",
+  "admin.saved": "Settings saved.",
   "admin.ytDlpCookies": "yt-dlp cookies",
   "admin.ytDlpCookiesHint": "Optional Netscape cookies file. Used only by local yt-dlp for streaming and SoundCloud metadata. Leave blank to keep saved cookies.",
   "admin.clearYtDlpCookies": "Remove saved cookies",

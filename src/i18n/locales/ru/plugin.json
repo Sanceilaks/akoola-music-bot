@@ -188,6 +188,7 @@
   "admin.refreshSaved": "Токен обновления сохранён.",
   "admin.refreshToken": "Токен обновления Spotify",
   "admin.save": "Сохранить",
+  "admin.saved": "Настройки сохранены.",
   "admin.ytDlpCookies": "Cookies для yt-dlp",
   "admin.ytDlpCookiesHint": "Необязательный файл cookies в формате Netscape. Используется только локальным yt-dlp для потокового воспроизведения и получения данных SoundCloud. Пустое поле сохраняет прежний файл.",
   "admin.clearYtDlpCookies": "Удалить сохранённые cookies",

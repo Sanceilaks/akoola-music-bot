@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useToast } from "@sharkord/plugin-sdk/client";
 import { Button, Combobox, Group, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingsSection, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from "@sharkord/ui";
 import type { DiagnosticStepId, MusicSourceId, PublicConfig, PublicProvider, PublicStreaming, StreamerCheckResult, UsqueStatus, UserText } from "../contract";
 import { parseUserText } from "../i18n/text";
@@ -97,6 +98,7 @@ const Block = ({
 
 const useAdminConfig = () => {
 	const t = usePluginT();
+	const toast = useToast();
 	const [config, setConfig] = useState<PublicConfig | null>(null);
 	const [failure, setFailure] = useState<UserText | null>(null);
 	const error = failure ? t(failure.key, failure.params ?? {}) : "";
@@ -135,7 +137,16 @@ const useAdminConfig = () => {
 		}
 	};
 
-	return { config, error, failure, reload, run, t };
+	const save = async <T extends { config: PublicConfig }>(work: () => Promise<T>): Promise<T | null> => {
+		const result = await run(work);
+
+		if (result)
+			toast.success(t("admin.saved"));
+
+		return result;
+	};
+
+	return { config, error, failure, reload, run, save, t };
 };
 
 const invalidField = (failure: UserText | null, field: string): boolean =>
@@ -280,7 +291,7 @@ const metadataSourceLabel = (source: GlobalMetadataSource, config: PublicConfig,
 		: t("admin.metadataNative");
 
 const GeneralTab = () => {
-	const { config, error, failure, run, t } = useAdminConfig();
+	const { config, error, failure, save, t } = useAdminConfig();
 	const [bitrate, setBitrate] = useState("128k");
 	const [introEnabled, setIntroEnabled] = useState(true);
 	const [searchPreviewsEnabled, setSearchPreviewsEnabled] = useState(true);
@@ -445,7 +456,7 @@ const GeneralTab = () => {
 			<Button
 				type="button"
 				onClick={() =>
-					run(async () => {
+					save(async () => {
 						const result = await callAction("saveGeneral", { bitrate, introEnabled, searchPreviewsEnabled, liveSearchEnabled, searchResultLimit: Number(searchResultLimit), globalProxy, globalMetadataSource, globalArtworkProxy, globalStreamingProxy, ytDlpCookies, clearYtDlpCookies });
 
 						setYtDlpCookies("");
@@ -463,7 +474,7 @@ const GeneralTab = () => {
 };
 
 const ProxiesTab = () => {
-	const { config, error, failure, run, t } = useAdminConfig();
+	const { config, error, failure, run, save, t } = useAdminConfig();
 	const [name, setName] = useState("");
 	const [url, setUrl] = useState("");
 	const [username, setUsername] = useState("");
@@ -521,7 +532,7 @@ const ProxiesTab = () => {
 				<Button
 					type="button"
 					onClick={() =>
-						run(async () => {
+						save(async () => {
 							const result = await callAction("saveProxy", { name, url, username, password });
 
 							setName("");
@@ -602,11 +613,13 @@ const StreamerCard = ({
 	streamer,
 	config,
 	run,
+	save,
 	failure
 }: {
 	streamer: PublicConfig["streamers"][number];
 	config: PublicConfig;
 	run: <T extends { config: PublicConfig }>(work: () => Promise<T>) => Promise<T | null>;
+	save: <T extends { config: PublicConfig }>(work: () => Promise<T>) => Promise<T | null>;
 	failure: UserText | null;
 }) => {
 	const t = usePluginT();
@@ -682,7 +695,7 @@ const StreamerCard = ({
 				<Button
 					type="button"
 					onClick={() =>
-						run(() =>
+						save(() =>
 							callAction("saveStreamer", {
 								id: streamer.id, name, baseUrl, proxy, trustCredentials
 							}))}
@@ -697,7 +710,7 @@ const StreamerCard = ({
 						type="button"
 						variant="outline"
 						onClick={() =>
-							run(() =>
+							save(() =>
 								callAction("saveStreamer", {
 									id: streamer.id,
 									name: streamer.name,
@@ -743,7 +756,7 @@ const StreamerCard = ({
 						type="button"
 						variant="outline"
 						onClick={() =>
-							run(async () => {
+							save(async () => {
 								const result = await callAction("saveStreamer", {
 									id: streamer.id,
 									name: streamer.name,
@@ -778,7 +791,7 @@ const StreamerCard = ({
 };
 
 const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
-	const { config, error, failure, run, t } = useAdminConfig();
+	const { config, error, failure, run, save, t } = useAdminConfig();
 	const [name, setName] = useState("");
 	const [baseUrl, setBaseUrl] = useState("");
 	const [proxy, setProxy] = useState("direct");
@@ -888,7 +901,7 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
 				<Button
 					type="button"
 					onClick={() =>
-						run(async () => {
+						save(async () => {
 							const result = await callAction("saveStreamer", {
 								name,
 								baseUrl,
@@ -918,7 +931,7 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
 						<div className="flex flex-col gap-3">
 							{servers.map((streamer) =>
 								(
-									<StreamerCard key={streamer.id} streamer={streamer} config={config} run={run} failure={failure} />
+									<StreamerCard key={streamer.id} streamer={streamer} config={config} run={run} save={save} failure={failure} />
 								))}
 						</div>
 					</SettingsSection>
@@ -932,12 +945,12 @@ const StreamersTab = ({ kind }: { kind: StreamerKind }) => {
 const SourceCard = ({
 	provider,
 	config,
-	run,
+	save,
 	failure
 }: {
 	provider: PublicProvider;
 	config: PublicConfig;
-	run: <T extends { config: PublicConfig }>(work: () => Promise<T>) => Promise<T | null>;
+	save: <T extends { config: PublicConfig }>(work: () => Promise<T>) => Promise<T | null>;
 	failure: UserText | null;
 }) => {
 	const t = usePluginT();
@@ -1272,7 +1285,7 @@ const SourceCard = ({
 			<Button
 				type="button"
 				onClick={() =>
-					run(() =>
+					save(() =>
 						callAction("saveSource", {
 							id: provider.id,
 							enabled,
@@ -1328,7 +1341,7 @@ const streamingProxyHint = (mode: PublicStreaming["mode"], t: ReturnType<typeof 
 };
 
 const SourcesTab = () => {
-	const { config, error, failure, run, t } = useAdminConfig();
+	const { config, error, failure, save, t } = useAdminConfig();
 
 	if (!config)
 		return <AdminFrame title={t("admin.tabSources")}>{error}</AdminFrame>;
@@ -1347,7 +1360,7 @@ const SourcesTab = () => {
 					(
 						<TabsContent key={provider.id} value={provider.id}>
 							<div className="flex flex-col gap-4">
-								<SourceCard provider={provider} config={config} run={run} failure={failure} />
+								<SourceCard provider={provider} config={config} save={save} failure={failure} />
 							</div>
 						</TabsContent>
 					))}
@@ -1577,7 +1590,7 @@ const DiagnosticTab = () => {
 };
 
 const UsqueSection = () => {
-	const { config, error, reload, run, t } = useAdminConfig();
+	const { config, error, reload, run, save, t } = useAdminConfig();
 	const [status, setStatus] = useState<UsqueStatus | null>(null);
 	const [message, setMessage] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -1848,7 +1861,7 @@ const UsqueSection = () => {
 				onClick={() => {
 					void (async () => {
 						try {
-							const result = await run(() =>
+							const result = await save(() =>
 								callAction("saveUsque", {
 									enabled, registrationProxy, proxyType, mode, transport, sni, endpointAddress,
 									endpointPort: parsePort(endpointPort), listenPort: parsePort(listenPort),
@@ -1860,7 +1873,6 @@ const UsqueSection = () => {
 							if (result) {
 								setUsername("");
 								setPassword("");
-								setMessage(t("usque.saved"));
 								refresh();
 							}
 						} catch (reason) {

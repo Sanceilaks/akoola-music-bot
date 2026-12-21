@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useToast } from "@sharkord/plugin-sdk/client";
 import { Button, Group, Input, SettingsSection, Switch } from "@sharkord/ui";
 import type { TSharkord } from "../contract";
 import { MAX_BACKUP_BYTES } from "../backup";
@@ -8,6 +9,7 @@ import { callAction } from "./store";
 
 const BackupTab = () => {
 	const t = usePluginT();
+	const toast = useToast();
 	const [owner, setOwner] = useState<boolean | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState("");
@@ -202,6 +204,7 @@ const BackupTab = () => {
 											await callAction("importSettings", { id: preview.id });
 											setPreview(null);
 											setMessage(t("backup.imported"));
+											toast.success(t("admin.saved"));
 										});
 									}}
 								>
