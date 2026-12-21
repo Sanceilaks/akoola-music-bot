@@ -409,6 +409,7 @@
   "admin.volnaUrl": "The Volna base URL must omit query parameters and fragments.",
   "admin.volnaOrigin": "Add a new Volna connection to change the server origin.",
   "admin.volnaPickHint": "Select a saved Volna connection.",
+  "admin.volnaServerChoice": "Volna: {{name}}",
   "admin.metadataBackend": "Metadata Source",
   "admin.metadataEffective": "Effective: {{source}}",
   "admin.metadataBackendHint": "Inherit uses the global Metadata Source. Choose Provider Default or one or more Volna servers for search and for supported track, album, and playlist links. Volna requests race through each instance proxy; the first valid result wins.",

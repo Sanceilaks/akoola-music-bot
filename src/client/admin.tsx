@@ -266,11 +266,17 @@ const ChoiceSelect = ({
 		</Select>
 	);
 
+const volnaServerChoice = (name: string, t: ReturnType<typeof usePluginT>): string =>
+	t("admin.volnaServerChoice", { name });
+
 const metadataSourceLabel = (source: GlobalMetadataSource, config: PublicConfig, t: ReturnType<typeof usePluginT>): string =>
 	Array.isArray(source)
-		? source.map((id) =>
-			config.streamers.find((server) =>
-				server.id === id)?.name ?? t("admin.streamerMissing")).join(", ")
+		? source.map((id) => {
+			const name = config.streamers.find((server) =>
+				server.id === id)?.name;
+
+			return name ? volnaServerChoice(name, t) : t("admin.streamerMissing");
+		}).join(", ")
 		: t("admin.metadataNative");
 
 const GeneralTab = () => {
@@ -338,7 +344,7 @@ const GeneralTab = () => {
 							.filter((item) =>
 								item.kind === "volna")
 							.map((item) =>
-								({ value: item.id, label: item.name }))]}
+								({ value: item.id, label: volnaServerChoice(item.name, t) }))]}
 						onChange={(values) => {
 							const next = selectMetadataSource(globalMetadataSource, values);
 
@@ -1001,7 +1007,7 @@ const SourceCard = ({
 							{ value: "inherit", label: t("admin.inherit") },
 							{ value: "provider", label: t("admin.metadataNative") },
 							...volnaServers.map((item) =>
-								({ value: item.id, label: item.name }))
+								({ value: item.id, label: volnaServerChoice(item.name, t) }))
 						]}
 						onChange={(values) =>
 							setMetadataSource(selectMetadataSource(metadataSource, values))}
