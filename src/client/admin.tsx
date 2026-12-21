@@ -1969,7 +1969,7 @@ const VolnaTab = () =>
 
 const tabs = [
 	{ id: "general", label: "General", component: GeneralTab },
-	{ id: "sources", label: "Sources", component: SourcesTab },
+	{ id: "sources", label: "Services", component: SourcesTab },
 	{ id: "proxies", label: "Proxies", component: ProxiesTab },
 	{ id: "streamers", label: "YDLS", component: YdlsTab },
 	{ id: "volna", label: "Volna", component: VolnaTab },

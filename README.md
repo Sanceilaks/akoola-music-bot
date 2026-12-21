@@ -32,7 +32,7 @@ A Sharkord plugin that plays YouTube, Spotify metadata, SoundCloud, and Yandex M
 
 The plugin can use [Volna](docs/volna.md) for search, metadata, and audio across all four providers. Existing installations keep their default routes until an administrator selects Volna.
 
-Configuration lives in Sharkord plugin storage. Administrators edit it from General, Sources, Proxies, YDLS, Volna, Backup, and Diagnostic.
+Configuration lives in Sharkord plugin storage. Administrators edit it from General, Services, Proxies, YDLS, Volna, Backup, and Diagnostic.
 
 ## At a glance
 
@@ -45,25 +45,25 @@ Configuration lives in Sharkord plugin storage. Administrators edit it from Gene
 
 The plugin includes a per-channel queue, playback controls, independent metadata, artwork, and streaming proxy settings, concurrent streaming candidates, optional Usque/WARP integration, and English/Russian localization.
 
-For a new installation, start with [Install](#install) and [Development](#development) for the Sharkord SDK links, then configure the sources you want to enable in the plugin settings.
+For a new installation, start with [Install](#install) and [Development](#development) for the Sharkord SDK links, then configure the services you want to enable in the plugin settings.
 
 ## Providers
 
 - **YouTube / YouTube Music.** Text search, video and song links, playlists, YouTube Music albums and playlists, and `youtu.be` links. Metadata does not request download formats.
 - **Spotify.** Text search and track, album, and playlist URLs when the application can read them. Local yt-dlp and YDLS play Akoola's YouTube Music match. Volna receives the Spotify URL and matches the recording itself. Spotify's developer policy does not allow mixing Spotify content with another service's streams.
-- **SoundCloud.** Text search, track links, albums and playlists, user profiles and uploads, public likes, and `on.soundcloud.com` or `snd.sc` short links. The default metadata backend uses local yt-dlp. Volna can resolve supported links when selected in Sources. Flat collection entries with a title and SoundCloud URL need no further request; entries missing that information are resolved individually. Flat profile and likes entries may omit artwork and duration. Native collections are capped at 500 tracks.
+- **SoundCloud.** Text search, track links, albums and playlists, user profiles and uploads, public likes, and `on.soundcloud.com` or `snd.sc` short links. The default metadata backend uses local yt-dlp. Volna can resolve supported links when selected in Services. Flat collection entries with a title and SoundCloud URL need no further request; entries missing that information are resolved individually. Flat profile and likes entries may omit artwork and duration. Native collections are capped at 500 tracks.
 - **Yandex Music.** Search, track, album, and playlist links. The OAuth token goes to `https://api.music.yandex.net` for native requests. Using Volna with Yandex requires explicit trust on the selected connection.
 
 A text query uses the provider selected in the player. A recognized URL uses the provider that owns it. The choice is per viewer. There is no server-wide default provider.
 
 ## Administration
 
-Open the plugin in server settings. The tabs are General, Sources, Proxies, YDLS, Volna, Backup, and Diagnostic. They are visible to people who can manage plugins, and every change is checked again on the server with `MANAGE_PLUGINS`.
+Open the plugin in server settings. The tabs are General, Services, Proxies, YDLS, Volna, Backup, and Diagnostic. They are visible to people who can manage plugins, and every change is checked again on the server with `MANAGE_PLUGINS`.
 
 - **General.** Opus bitrate, default `128k`. Metadata Source, Metadata Proxy, Artwork Proxy, and Streaming Proxy live here. The optional Usque section appears after it is installed. Settings import and export are on **Backup**. See [Settings backups](docs/settings-backup.md).
 - **Proxies.** Named HTTP, HTTPS, and SOCKS5 proxies. SOCKS5 is only for local yt-dlp. See [Proxy routing](docs/proxy-routing.md).
 - **YDLS and Volna.** Named server connections with optional path prefixes and write-only custom headers. The Volna tab follows YDLS. See [Configure Volna](docs/volna.md).
-- **Sources.** Enable a provider, choose Metadata Source, pick proxies, and set credentials. YouTube and SoundCloud need no API key. Spotify needs a client ID and client secret. Yandex needs the OAuth token.
+- **Services.** Enable a provider, choose Metadata Source, pick proxies, and set credentials. YouTube and SoundCloud need no API key. Spotify needs a client ID and client secret. Yandex needs the OAuth token.
 
 Secrets stay on the server. Ordinary users only learn which providers are available.
 
