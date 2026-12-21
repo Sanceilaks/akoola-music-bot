@@ -24,6 +24,7 @@ import { avatarUrlForTrack } from "./logo-url";
 import { artworkUrlForTrack } from "./artwork";
 import { shouldPrefixIntro } from "./intro-plan";
 import { resolveMetadataProxy } from "./config/model";
+import { getConfig } from "./config/runtime";
 import { createFetch, directFetch } from "./net/fetch";
 import { openTrackAudio } from "./sources/registry";
 import type { PlayableTrack, ResolvedAudio } from "./sources/types";
@@ -38,6 +39,12 @@ import type { PlaybackSettings, TCleanupContext, TMusicContext } from "./context
 import { currentPlaybackSession } from "./session";
 
 const FAST_FAIL_LIMIT = 3;
+
+const livePlaybackSettings = (): PlaybackSettings => {
+	const config = getConfig();
+
+	return { config, bitrate: config.bitrate };
+};
 
 const noticeOf = (error: unknown): UserText => {
 	if (error instanceof Error) {
@@ -94,6 +101,8 @@ const startMusicStream = async (
 	failedStarts = 0,
 	signal?: AbortSignal
 ): Promise<UserText> => {
+	options = livePlaybackSettings();
+
 	const state = getState(channelId);
 
 	if (channelHasLivePlayback(state))
@@ -472,6 +481,8 @@ const seekMusicStream = async (
 	seconds: number,
 	options: PlaybackSettings
 ): Promise<void> => {
+	options = livePlaybackSettings();
+
 	const state = getState(channelId);
 	const audio: PreparedAudio | null = state.preparedAudio;
 	const transport = state.audioTransport;
@@ -597,6 +608,8 @@ const queueOrStart = async (
 	options: PlaybackSettings,
 	signal?: AbortSignal
 ): Promise<UserText> => {
+	options = livePlaybackSettings();
+
 	const state = getState(channelId);
 	const [first, ...rest] = tracks;
 

@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { defaultConfig } from "../src/server/config/model";
+import { getConfig, replaceConfig } from "../src/server/config/runtime";
 import type { TMusicContext } from "../src/server/context";
 import { requestChannelStop } from "../src/server/channel-runtime";
 import { withChannelLock } from "../src/server/playback-lock";
@@ -109,15 +110,22 @@ describe("queue playback modes", () => {
 		const ctx = { logger: { error: (...args: unknown[]) =>
 			errors.push(args) } } as unknown as TMusicContext;
 
+		const previous = getConfig();
 		const config = defaultConfig();
 
 		config.providers.yandex.enabled = false;
+		replaceConfig(config);
 		state.repeat = "queue";
 
 		for (const id of ["a", "b", "c", "d"])
 			enqueueTrack(channel, track(id), 7);
 
-		await expect(startMusicStream(ctx, channel, takeNextFromQueue(channel)!, { config, bitrate: "128k" })).rejects.toThrow();
+		try {
+			await expect(startMusicStream(ctx, channel, takeNextFromQueue(channel)!, { config: defaultConfig(), bitrate: "128k" })).rejects.toThrow();
+		} finally {
+			replaceConfig(previous);
+		}
+
 		expect(errors).toHaveLength(3);
 		expect(state.queue.map((item) =>
 			item.trackId).sort()).toEqual(["a", "b", "c", "d"]);
@@ -149,5 +157,25 @@ describe("queue playback modes", () => {
 		requestChannelStop(ctx, channel, true);
 		await withChannelLock(channel, () => {});
 		expect(state.queue).toEqual([]);
+	});
+
+	test("starts a queued track with the settings saved after it was queued", async () => {
+		const channel = 94108;
+		const previous = getConfig();
+		const stale = defaultConfig();
+		const live = defaultConfig();
+		const ctx = { logger: { error() {}, log() {}, debug() {} } } as unknown as TMusicContext;
+
+		live.providers.yandex.enabled = false;
+		replaceConfig(live);
+		enqueueTrack(channel, track("queued"), 7);
+
+		try {
+			await expect(startMusicStream(ctx, channel, takeNextFromQueue(channel)!, { config: stale, bitrate: "128k" }))
+				.rejects.toThrow();
+			expect(getState(channel).playbackError?.key).toBe("source.disabled");
+		} finally {
+			replaceConfig(previous);
+		}
 	});
 });
