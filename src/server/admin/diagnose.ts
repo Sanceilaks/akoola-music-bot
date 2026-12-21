@@ -1,18 +1,23 @@
 import { UnauthorizedError } from "ya-music-api-ts-lib";
 import { text, translate, userError, userKey, type MessageParams, type UserText } from "../../i18n/text";
 import {
+	findStreamer,
 	plansFor,
+	resolveInstanceProxy,
 	resolveMetadataProxy,
+	resolveMetadataStreamerIds,
 	type EffectiveProxy,
 	type MusicProviderId,
 	type StoredConfig,
 	type StreamingPlan
 } from "../config/model";
 import { technicalDetail } from "../net/error-detail";
-import { createFetch, proxiedFetch } from "../net/fetch";
+import { createFetch, proxiedFetch, proxyKey } from "../net/fetch";
+import { checkVolna } from "../net/volna";
 import { searchSongItems } from "../sources/youtube";
 import { spotifyClient } from "../sources/spotify-auth";
 import { soundcloudSource } from "../sources/soundcloud";
+import { searchWithVolna } from "../sources/volna";
 import { createClient, searchTrack } from "../yandex";
 import { blankTrack, type PlayableTrack } from "../sources/types";
 import { openTrackAudio } from "../sources/registry";
@@ -54,6 +59,7 @@ type DiagnosticReport = {
 
 type DiagnosticDeps = {
 	connection: (config: StoredConfig, provider: MusicProviderId) => Promise<StepOutcome>;
+	volnaSearch: (config: StoredConfig, provider: MusicProviderId) => Promise<Found>;
 	youtubeSearch: (config: StoredConfig) => Promise<Found>;
 	spotifyAuth: (config: StoredConfig) => Promise<void>;
 	spotifySearch: (config: StoredConfig) => Promise<Found>;
@@ -174,6 +180,167 @@ const describeFound = (proxy: EffectiveProxy, found: Found): StepOutcome => {
 	return { ok: true, lines };
 };
 
+const volnaMetadataPlan = (config: StoredConfig, id: string): StreamingPlan => {
+	const streamer = findStreamer(config, id, "volna");
+
+	return {
+		id,
+		mode: "volna",
+		proxy: resolveInstanceProxy(config, streamer, "metadata"),
+		mediaUrl: "",
+		streamer
+	};
+};
+
+const volnaMetadataLines = (config: StoredConfig, provider: MusicProviderId): UserText[] =>
+	resolveMetadataStreamerIds(config, provider).map((id) =>
+		entryLine(volnaMetadataPlan(config, id)));
+
+const describeVolnaFound = (config: StoredConfig, provider: MusicProviderId, found: Found): StepOutcome => {
+	const lines = volnaMetadataLines(config, provider);
+
+	if (found.count <= 0) {
+		lines.push(text("diag.apiEmpty"));
+
+		return { ok: false, lines };
+	}
+
+	lines.push(text("diag.apiOk", { count: found.count, title: found.title || "—" }));
+
+	return { ok: true, lines };
+};
+
+const nativeConnection = async (config: StoredConfig, provider: MusicProviderId): Promise<StepOutcome> => {
+	const proxy = resolveMetadataProxy(config, provider);
+	const route = routeLine(proxy);
+
+	if (proxy.kind === "proxy" && proxy.protocol !== "http" && proxy.protocol !== "https")
+		return { ok: false, lines: [route, text("admin.proxyTransport")] };
+
+	try {
+		const response = await proxiedFetch(proxy, EXIT_IP_URL, { signal: AbortSignal.timeout(8_000) });
+		const body = (await response.text()).slice(0, 200);
+		const ip = parseExitIp(body.slice(0, 64));
+
+		if (!response.ok || !ip) {
+			const statusText = response.statusText.trim();
+
+			const detail = [!response.ok ? `HTTP ${response.status}${statusText ? ` ${statusText}` : ""}` : "exit ip", body]
+				.filter(Boolean)
+				.join(" ");
+
+			return { ok: false, lines: [route, text("diag.detail", { detail: detail.slice(0, 400) })] };
+		}
+
+		return { ok: true, lines: [route, text("admin.testExitIp", { ip })] };
+	} catch (error) {
+		const detail = technicalDetail(error);
+
+		return {
+			ok: false,
+			lines: [route, detail ? text("diag.detail", { detail }) : text("diag.unreachable")]
+		};
+	}
+};
+
+const streamingVolnaPlans = (config: StoredConfig, provider: MusicProviderId): StreamingPlan[] =>
+	plansFor(config, provider, "").filter((plan) =>
+		plan.mode === "volna" && plan.streamer);
+
+const spotifyNeedsMatch = (config: StoredConfig): boolean =>
+	config.providers.spotify.localVolnaMatch
+	|| plansFor(config, "spotify", "").some((plan) =>
+		plan.mode !== "volna");
+
+const checkVolnaRoute = async (
+	plan: StreamingPlan,
+	route: "metadata" | "streaming" | "both",
+	lines: UserText[]
+): Promise<boolean> => {
+	if (!plan.streamer)
+		throw userError("admin.streamerMissing");
+
+	const result = await checkVolna(plan.streamer, plan.proxy);
+
+	lines.push(text(`admin.checkRoute.${route}`), entryLine(plan), result.message);
+
+	return result.ok;
+};
+
+const diagnosticConnection = async (config: StoredConfig, provider: MusicProviderId): Promise<StepOutcome> => {
+	const metadataIds = resolveMetadataStreamerIds(config, provider);
+	const streamPlans = streamingVolnaPlans(config, provider);
+	const lines: UserText[] = [];
+	let ok = true;
+
+	if (metadataIds.length === 0) {
+		const native = await nativeConnection(config, provider);
+
+		lines.push(...native.lines);
+
+		if (!native.ok)
+			ok = false;
+	}
+
+	const checked = new Set<string>();
+	const healthy = new Set<string>();
+	let metadataReachable = metadataIds.length === 0;
+
+	for (const id of metadataIds) {
+		const metadataPlan = volnaMetadataPlan(config, id);
+
+		const streamPlan = streamPlans.find((plan) =>
+			plan.streamer?.id === id);
+
+		const sameRoute = !!streamPlan && proxyKey(streamPlan.proxy) === proxyKey(metadataPlan.proxy);
+		const reachable = await checkVolnaRoute(sameRoute && streamPlan ? streamPlan : metadataPlan, sameRoute ? "both" : "metadata", lines);
+		const metadataKey = `${id}:${proxyKey(metadataPlan.proxy)}`;
+
+		checked.add(metadataKey);
+
+		if (sameRoute && streamPlan)
+			checked.add(`${id}:${proxyKey(streamPlan.proxy)}`);
+
+		if (reachable) {
+			metadataReachable = true;
+			healthy.add(metadataKey);
+
+			if (sameRoute && streamPlan)
+				healthy.add(`${id}:${proxyKey(streamPlan.proxy)}`);
+		}
+	}
+
+	if (!metadataReachable)
+		ok = false;
+
+	let streamingReachable = streamPlans.length === 0;
+
+	const streamPlansOnly = plansFor(config, provider, "").every((plan) =>
+		plan.mode === "volna");
+
+	for (const plan of streamPlans) {
+		if (!plan.streamer)
+			continue;
+
+		const key = `${plan.streamer.id}:${proxyKey(plan.proxy)}`;
+
+		if (checked.has(key)) {
+			if (healthy.has(key))
+				streamingReachable = true;
+
+			continue;
+		}
+
+		if (await checkVolnaRoute(plan, "streaming", lines))
+			streamingReachable = true;
+	}
+
+	if (streamPlansOnly && !streamingReachable)
+		ok = false;
+
+	return { ok, lines };
+};
+
 const readFor = async (stream: ReadableStream<Uint8Array>, ms: number): Promise<number> => {
 	const reader = stream.getReader();
 	const deadline = Date.now() + ms;
@@ -231,37 +398,27 @@ const requireSpotifyCredentials = (config: StoredConfig): void => {
 
 const liveDeps = (): DiagnosticDeps =>
 	({
-		connection: async (config, provider) => {
-			const proxy = resolveMetadataProxy(config, provider);
-			const route = routeLine(proxy);
+		connection: diagnosticConnection,
+		volnaSearch: async (config, provider) => {
+			const ids = resolveMetadataStreamerIds(config, provider);
 
-			if (proxy.kind === "proxy" && proxy.protocol !== "http" && proxy.protocol !== "https")
-				return { ok: false, lines: [route, text("admin.proxyTransport")] };
+			const tracks = await searchWithVolna(
+				config,
+				provider,
+				SAMPLE_QUERY,
+				Math.min(5, config.searchResultLimit),
+				ids,
+				AbortSignal.timeout(15_000)
+			);
 
-			try {
-				const response = await proxiedFetch(proxy, EXIT_IP_URL, { signal: AbortSignal.timeout(8_000) });
-				const body = (await response.text()).slice(0, 200);
-				const ip = parseExitIp(body.slice(0, 64));
+			const [first] = tracks;
 
-				if (!response.ok || !ip) {
-					const statusText = response.statusText.trim();
-
-					const detail = [!response.ok ? `HTTP ${response.status}${statusText ? ` ${statusText}` : ""}` : "exit ip", body]
-						.filter(Boolean)
-						.join(" ");
-
-					return { ok: false, lines: [route, text("diag.detail", { detail: detail.slice(0, 400) })] };
-				}
-
-				return { ok: true, lines: [route, text("admin.testExitIp", { ip })] };
-			} catch (error) {
-				const detail = technicalDetail(error);
-
-				return {
-					ok: false,
-					lines: [route, detail ? text("diag.detail", { detail }) : text("diag.unreachable")]
-				};
-			}
+			return {
+				count: tracks.length,
+				title: first?.label ?? "",
+				mediaUrl: first?.canonicalUrl ?? null,
+				trackId: first?.trackId ?? null
+			};
 		},
 		youtubeSearch: async (config) => {
 			const songs = await searchSongItems(config, SAMPLE_QUERY);
@@ -376,7 +533,7 @@ const STEP_TITLE: Record<DiagnosticStepId, string> = {
 	stream: "diag.step.stream"
 };
 
-const diagnosticSteps = (provider: MusicProviderId, enabled: boolean): DiagnosticStepId[] => {
+const diagnosticSteps = (provider: MusicProviderId, enabled: boolean, config?: StoredConfig): DiagnosticStepId[] => {
 	const steps: DiagnosticStepId[] = [];
 
 	if (!enabled)
@@ -389,7 +546,7 @@ const diagnosticSteps = (provider: MusicProviderId, enabled: boolean): Diagnosti
 
 	steps.push("api");
 
-	if (provider === "spotify")
+	if (provider === "spotify" && (!config || spotifyNeedsMatch(config)))
 		steps.push("match");
 
 	steps.push("stream");
@@ -462,7 +619,7 @@ const runDiagnosticStep = async (
 		};
 	};
 
-	if (!diagnosticSteps(provider, config.providers[provider].enabled).includes(step))
+	if (!diagnosticSteps(provider, config.providers[provider].enabled, config).includes(step))
 		return finish(failedStep(step, userError("diag.failed"), provider));
 
 	if (step === "disabled")
@@ -481,17 +638,28 @@ const runDiagnosticStep = async (
 
 	if (step === "auth")
 		try {
+			const volna = resolveMetadataStreamerIds(config, provider).length > 0;
+
 			if (provider === "spotify")
 				await deps.spotifyAuth(config);
-			else if (provider === "yandex")
+			else if (provider === "yandex" && volna) {
+				if (!config.providers.yandex.token.trim())
+					throw userError("auth.missing");
+			} else if (provider === "yandex")
 				await deps.yandexAuth(config);
 
 			return finish({
 				ok: true,
 				title: text("diag.step.auth"),
 				lines: [
-					routeLine(resolveMetadataProxy(config, provider)),
-					text(provider === "spotify" ? "diag.spotifyAuth" : "diag.yandexAuth")
+					...(provider === "yandex" && volna
+						? volnaMetadataLines(config, provider)
+						: [routeLine(resolveMetadataProxy(config, provider))]),
+					text(provider === "spotify"
+						? "diag.spotifyAuth"
+						: provider === "yandex" && volna
+							? "diag.yandexTokenReady"
+							: "diag.yandexAuth")
 				]
 			});
 		} catch (error) {
@@ -502,6 +670,7 @@ const runDiagnosticStep = async (
 
 	if (step === "api" || step === "match") {
 		const routeProvider: MusicProviderId = step === "match" ? "youtube" : provider;
+		const volnaIds = step === "api" ? resolveMetadataStreamerIds(config, provider) : [];
 
 		const keepSpotifyTrack = step === "match" && !!cursor.trackId
 			&& plansFor(config, "spotify", "").some((plan) =>
@@ -509,15 +678,19 @@ const runDiagnosticStep = async (
 
 		try {
 			const found
-				= step === "match" || provider === "youtube"
-					? await deps.youtubeSearch(config)
-					: provider === "spotify"
-						? await deps.spotifySearch(config)
-						: provider === "soundcloud"
-							? await deps.soundcloudSearch(config)
-							: await deps.yandexSearch(config);
+				= volnaIds.length
+					? await deps.volnaSearch(config, provider)
+					: step === "match" || provider === "youtube"
+						? await deps.youtubeSearch(config)
+						: provider === "spotify"
+							? await deps.spotifySearch(config)
+							: provider === "soundcloud"
+								? await deps.soundcloudSearch(config)
+								: await deps.yandexSearch(config);
 
-			const outcome = describeFound(resolveMetadataProxy(config, routeProvider), found);
+			const outcome = volnaIds.length
+				? describeVolnaFound(config, provider, found)
+				: describeFound(resolveMetadataProxy(config, routeProvider), found);
 
 			return finish(
 				{ ok: outcome.ok, title: text(STEP_TITLE[step]), lines: outcome.lines },
@@ -562,7 +735,7 @@ const runDiagnostic = async (
 	let trackId: string | null = null;
 	let apiOk = true;
 
-	for (const step of diagnosticSteps(provider, config.providers[provider].enabled)) {
+	for (const step of diagnosticSteps(provider, config.providers[provider].enabled, config)) {
 		const result = await runDiagnosticStep(config, provider, step, { mediaUrl, trackId }, deps);
 
 		steps.push(result.step);

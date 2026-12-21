@@ -1,6 +1,6 @@
 # Proxy routing
 
-General has independent Metadata Proxy, Artwork Proxy, and Streaming Proxy settings. All default to Direct except Artwork Proxy, which defaults to Disabled. Native provider requests use the source Metadata Proxy, then General when inherited. This includes Spotify access token requests even when Spotify metadata or playback uses Volna. The source Metadata Proxy does not override the routes for requests to Volna itself.
+General has independent Metadata Proxy, Artwork Proxy, and Streaming Proxy settings. All default to Direct except Artwork Proxy, which defaults to Disabled. Native provider requests use the service Metadata Proxy, then General when inherited. This includes Spotify access token requests even when Spotify metadata or playback uses Volna. The service Metadata Proxy does not override the routes for requests to Volna itself.
 
 ## Volna and YDLS instances
 
@@ -26,13 +26,13 @@ Selected Volna servers race track, album, playlist, and search requests in paral
 
 ## Streaming entries
 
-Without a custom streaming list, a source uses all Volna servers from its effective Metadata Source selection, including inheritance from General. Each generated entry inherits its instance streaming proxy and participates in the existing audio race. The list is resolved dynamically and is not saved as a snapshot. Provider Default uses the native provider streaming default. Explicit streaming lists override the generated defaults.
+Without a custom streaming list, a service uses all Volna servers from its effective Metadata Source selection, including inheritance from General. Each generated entry inherits its instance streaming proxy and participates in the existing audio race. The list is resolved dynamically and is not saved as a snapshot. Provider Default uses the native provider streaming default. Explicit streaming lists override the generated defaults.
 
 Volna and YDLS entries default to Inherit from instance. Local yt-dlp and Raw link entries default to Inherit from service. The selectors offer separate inheritance routes:
 
 - **Inherit from instance:** use the selected Volna/YDLS instance's Proxy. Its Inherit from General resolves to global Streaming Proxy. This option is unavailable for local modes.
-- **Inherit from service:** use source Streaming Proxy, then global Streaming Proxy if inherited. The instance setting is bypassed.
-- **Inherit from General:** use global Streaming Proxy, bypassing both source and instance settings.
+- **Inherit from service:** use service Streaming Proxy, then global Streaming Proxy if inherited. The instance setting is bypassed.
+- **Inherit from General:** use global Streaming Proxy, bypassing both service and instance settings.
 - **Direct or named proxy:** override inheritance entirely.
 
 ```mermaid
@@ -58,4 +58,4 @@ Direct ends the selected chain. The resolver never switches between inheritance 
 
 The saved connection's Test button checks instance defaults. YDLS probes its streaming route. Volna checks `/healthz` through both its metadata and streaming routes, with separate results if the effective routes differ. Identical routes share one request labeled for both purposes. A failed route does not hide another route's result. Custom connection headers are sent, but provider tokens are never included in health checks. Proxy endpoints and header values stay server-side.
 
-Streaming entry overrides are evaluated during playback and can be investigated through Diagnostic. Effective labels on saved instances show their metadata and streaming defaults; entries show their resolved audio route. Credential forwarding is described in [Configure Volna](volna.md).
+Streaming entry overrides are evaluated during playback and can be investigated through Diagnostic. Diagnostic follows every saved Volna selection: Metadata Source servers are checked and searched through Volna, streaming Volna entries are checked on their audio routes, and Provider Default still uses the native provider proxy. When Metadata Source is Volna, connection does not probe the native exit IP. Spotify still acquires tokens through its Metadata Proxy on the auth step. A Spotify YouTube Music match runs only when a streaming entry needs that match. Effective labels on saved instances show their metadata and streaming defaults; entries show their resolved audio route. Credential forwarding is described in [Configure Volna](volna.md).

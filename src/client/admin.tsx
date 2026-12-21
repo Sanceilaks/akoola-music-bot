@@ -1375,7 +1375,24 @@ const STEP_TITLE: Record<DiagnosticStepId, string> = {
 	stream: "diag.step.stream"
 };
 
-const diagnosticPlan = (provider: DiagnosticProvider, enabled: boolean): DiagnosticStepId[] => {
+const spotifyNeedsMatch = (config: PublicConfig): boolean => {
+	const spotify = config.providers.find((item) =>
+		item.id === "spotify");
+
+	if (!spotify)
+		return true;
+
+	const metadata = spotify.metadataSource === "inherit" ? config.globalMetadataSource : spotify.metadataSource;
+	const defaultModes = Array.isArray(metadata) && metadata.length > 0 ? ["volna"] : [spotify.defaultStreamingMode];
+
+	const modes = spotify.streaming?.map((entry) =>
+		entry.mode) ?? defaultModes;
+
+	return spotify.localVolnaMatch || modes.some((mode) =>
+		mode !== "volna");
+};
+
+const diagnosticPlan = (provider: DiagnosticProvider, enabled: boolean, config: PublicConfig): DiagnosticStepId[] => {
 	const steps: DiagnosticStepId[] = [];
 
 	if (!enabled)
@@ -1388,7 +1405,7 @@ const diagnosticPlan = (provider: DiagnosticProvider, enabled: boolean): Diagnos
 
 	steps.push("api");
 
-	if (provider === "spotify")
+	if (provider === "spotify" && spotifyNeedsMatch(config))
 		steps.push("match");
 
 	steps.push("stream");
@@ -1451,7 +1468,7 @@ const DiagnosticTab = () => {
 						const saved = config.providers.find((item) =>
 							item.id === provider);
 
-						const steps = diagnosticPlan(provider, saved?.enabled !== false);
+						const steps = diagnosticPlan(provider, saved?.enabled !== false, config);
 						const token = generationRef.current + 1;
 
 						generationRef.current = token;
