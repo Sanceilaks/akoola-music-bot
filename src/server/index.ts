@@ -87,7 +87,7 @@ const onLoad = async (ctx: TMusicContext) => {
 	commands.register({
 		name: "update-ffmpeg",
 		description: "Downloads the latest ffmpeg build",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker) => {
 			if (isBinaryDownloading())
 				return translate(invoker.locale, "ffmpeg.already");
@@ -107,7 +107,7 @@ const onLoad = async (ctx: TMusicContext) => {
 	commands.register({
 		name: "update-yt-dlp",
 		description: "Downloads the latest yt-dlp build. Run from the server Commands dialog.",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		ephemeral: true,
 		executes: async (invoker) => {
 			requireAdmin(await ctx.permissions.userCan(invoker.userId, Permission.MANAGE_PLUGINS));
@@ -128,7 +128,7 @@ const onLoad = async (ctx: TMusicContext) => {
 	commands.register({
 		name: "update-usque",
 		description: "Downloads the latest Usque build. Run from the server Commands dialog.",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		ephemeral: true,
 		executes: async (invoker) => {
 			requireAdmin(await ctx.permissions.userCan(invoker.userId, Permission.MANAGE_PLUGINS));

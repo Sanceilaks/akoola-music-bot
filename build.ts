@@ -1,5 +1,4 @@
 import { build } from "@sharkord/plugin-builder";
-import { PLUGIN_SDK_VERSION } from "@sharkord/plugin-sdk";
 import fs from "fs/promises";
 import path from "path";
 
@@ -64,9 +63,7 @@ await fs.writeFile(
 
 const pluginsPath = process.env.SHARKORD_PLUGINS_PATH;
 
-const result = await build({
-	sdkVersion: PLUGIN_SDK_VERSION
-});
+const result = await build();
 
 if (pluginsPath) {
 	const targetPath = path.join(pluginsPath, path.basename(result.outDir));

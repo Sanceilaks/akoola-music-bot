@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Group, Input, MultiSelect, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingsSection, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from "@sharkord/ui";
+import { Button, Combobox, Group, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SettingsSection, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from "@sharkord/ui";
 import type { DiagnosticStepId, MusicSourceId, PublicConfig, PublicProvider, PublicStreaming, StreamerCheckResult, UsqueStatus, UserText } from "../contract";
 import { parseUserText } from "../i18n/text";
 import { DEFAULT_SEARCH_RESULT_LIMIT, MAX_SEARCH_RESULT_LIMIT, isSearchResultLimit } from "../search";
@@ -330,7 +330,8 @@ const GeneralTab = () => {
 			</SettingsSection>
 			<SettingsSection title={t("admin.sectionGeneralProxy")}>
 				<Field label={t("admin.metadataBackend")} hint={t("admin.globalMetadataSourceHint")}>
-					<MultiSelect
+					<Combobox
+						multiple
 						className={invalidField(failure, "general.globalMetadataSource") ? "border-destructive" : undefined}
 						value={metadataSourceValues(globalMetadataSource)}
 						options={[{ value: "provider", label: t("admin.metadataNative") }, ...config.streamers
@@ -992,7 +993,8 @@ const SourceCard = ({
 			</SettingsSection>
 			<SettingsSection title={t("admin.sectionGeneralProxy")}>
 				<Field label={t("admin.metadataBackend")} hint={t("admin.metadataBackendHint")}>
-					<MultiSelect
+					<Combobox
+						multiple
 						className={invalidField(failure, `${provider.id}.metadataSource`) ? "border-destructive" : undefined}
 						value={metadataSourceValues(metadataSource)}
 						options={[

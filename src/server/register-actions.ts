@@ -42,7 +42,7 @@ const registerPlayerActions = (
 	actions.register({
 		name: "searchMusic",
 		description: "Previews text search results from the selected provider",
-		requires: Permission.JOIN_VOICE_CHANNELS,
+		requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
 		executes: async (invoker, payload) => {
 			const channelId = requireVoiceChannelId(invoker.currentVoiceChannelId, "voice.play");
 			const options = getPlaybackSettings();
@@ -61,7 +61,7 @@ const registerPlayerActions = (
 	actions.register({
 		name: "cancelSearch",
 		description: "Cancels a preview request belonging to the caller",
-		requires: Permission.JOIN_VOICE_CHANNELS,
+		requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
 		executes: async (invoker, { requestId }) => {
 			searchRequests.cancel(invoker.userId, requestId);
 		}
@@ -70,7 +70,7 @@ const registerPlayerActions = (
 	actions.register({
 		name: "playSearchResult",
 		description: "Queues the exact track selected in search results, or starts playback when idle",
-		requires: Permission.JOIN_VOICE_CHANNELS,
+		requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
 		executes: async (invoker, payload) => {
 			await assertFfmpegReady();
 
@@ -100,7 +100,7 @@ const registerPlayerActions = (
 	actions.register({
 		name: "playMusic",
 		description: translate("en", "action.playMusicDescription"),
-		requires: Permission.JOIN_VOICE_CHANNELS,
+		requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
 		executes: async (invoker, payload) => {
 			await assertFfmpegReady();
 
@@ -128,7 +128,7 @@ const registerPlayerActions = (
 	actions.register({
 		name: "removeQueueItem",
 		description: "Removes one track from the queue",
-		requires: Permission.JOIN_VOICE_CHANNELS,
+		requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
 		executes: async (invoker, payload) => {
 			const channelId = requireVoiceChannelId(
 				invoker.currentVoiceChannelId,
@@ -159,7 +159,7 @@ const registerPlayerActions = (
 	actions.register({
 		name: "moveQueueItem",
 		description: "Moves a queued track before another track or to the end",
-		requires: Permission.JOIN_VOICE_CHANNELS,
+		requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
 		executes: async (invoker, payload) => {
 			const channelId = requireVoiceChannelId(invoker.currentVoiceChannelId, "voice.queue");
 
@@ -176,7 +176,7 @@ const registerPlayerActions = (
 	actions.register({
 		name: "setPlaybackMode",
 		description: "Changes shuffle and repeat for the channel",
-		requires: Permission.JOIN_VOICE_CHANNELS,
+		requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
 		executes: async (invoker, payload) => {
 			const channelId = requireVoiceChannelId(invoker.currentVoiceChannelId, "voice.queue");
 
@@ -203,7 +203,7 @@ const registerPlayerActions = (
 	actions.register({
 		name: "nextMusic",
 		description: "Skips to the next queued track",
-		requires: Permission.JOIN_VOICE_CHANNELS,
+		requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
 		executes: async (invoker) => {
 			await assertFfmpegReady();
 
@@ -229,7 +229,7 @@ const registerPlayerActions = (
 	actions.register({
 		name: "jumpToQueueItem",
 		description: "Plays a queued track right away",
-		requires: Permission.JOIN_VOICE_CHANNELS,
+		requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
 		executes: async (invoker, payload) => {
 			await assertFfmpegReady();
 
@@ -265,7 +265,7 @@ const registerPlayerActions = (
 	actions.register({
 		name: "seekMusic",
 		description: "Seeks the current track",
-		requires: Permission.JOIN_VOICE_CHANNELS,
+		requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
 		executes: async (invoker, payload) => {
 			await assertFfmpegReady();
 
@@ -303,7 +303,7 @@ const registerPlayerActions = (
 	actions.register({
 		name: "pauseMusic",
 		description: "Pauses or resumes the current track",
-		requires: Permission.JOIN_VOICE_CHANNELS,
+		requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
 		executes: async (invoker) => {
 			const channelId = requireVoiceChannelId(
 				invoker.currentVoiceChannelId,
@@ -342,7 +342,7 @@ const registerPlayerActions = (
 	actions.register({
 		name: "stopMusic",
 		description: "Stops playback and clears the channel queue",
-		requires: Permission.JOIN_VOICE_CHANNELS,
+		requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
 		executes: async (invoker) => {
 			const channelId = requireVoiceChannelId(
 				invoker.currentVoiceChannelId,
