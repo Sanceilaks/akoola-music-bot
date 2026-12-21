@@ -81,28 +81,28 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 	actions.register({
 		name: "getBackupAccess",
 		description: "Checks whether the caller owns the server",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker) =>
 			({ owner: await isOwner(invoker.userId) })
 	});
 	actions.register({
 		name: "exportSettings",
 		description: "Exports settings for the server owner",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker, payload) =>
 			backups.export(invoker.userId, payload.includeSecrets, payload.password)
 	});
 	actions.register({
 		name: "previewSettingsImport",
 		description: "Validates an import and prepares an owner-only preview",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker, payload) =>
 			backups.preview(invoker.userId, payload.data, payload.password)
 	});
 	actions.register({
 		name: "importSettings",
 		description: "Applies the settings import confirmed by the server owner",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker, payload) => {
 			const result = await backups.apply(invoker.userId, payload.id);
 
@@ -124,7 +124,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 	actions.register({
 		name: "getAdminConfig",
 		description: "Reads plugin configuration without secrets",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker) => {
 			await asAdmin(ctx, invoker.userId);
 
@@ -135,7 +135,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 	actions.register({
 		name: "getUsqueStatus",
 		description: "Reads the installed Usque and WARP connection status",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker) => {
 			await asAdmin(ctx, invoker.userId);
 
@@ -146,7 +146,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 	actions.register({
 		name: "saveUsque",
 		description: "Saves Usque settings and restarts its local proxy",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker, payload) => {
 			await asAdmin(ctx, invoker.userId);
 
@@ -162,7 +162,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 	actions.register({
 		name: "testUsque",
 		description: "Checks the WARP tunnel through the configured local proxy",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker) => {
 			await asAdmin(ctx, invoker.userId);
 
@@ -173,7 +173,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 	actions.register({
 		name: "addWarpProxy",
 		description: "Creates or synchronizes the WARP proxy entry",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker) => {
 			await asAdmin(ctx, invoker.userId);
 
@@ -192,7 +192,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 	actions.register({
 		name: "registerUsque",
 		description: "Registers a WARP device and stores its private credentials locally",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker) => {
 			await asAdmin(ctx, invoker.userId);
 			await registerUsque(ctx.logger);
@@ -204,7 +204,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 	actions.register({
 		name: "unregisterUsque",
 		description: "Removes local WARP credentials without revoking the remote device",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker) => {
 			await asAdmin(ctx, invoker.userId);
 			await unregisterUsque();
@@ -216,7 +216,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 	actions.register({
 		name: "uninstallUsque",
 		description: "Stops Usque and removes its binary after checking WARP proxy references",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker, payload) => {
 			await asAdmin(ctx, invoker.userId);
 
@@ -234,7 +234,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 	actions.register({
 		name: "saveGeneral",
 		description: "Saves bitrate, global proxy, and optional yt-dlp cookies",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker, payload) => {
 			await asAdmin(ctx, invoker.userId);
 
@@ -250,7 +250,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 	actions.register({
 		name: "saveProxy",
 		description: "Creates or updates a forward proxy",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker, payload) => {
 			await asAdmin(ctx, invoker.userId);
 
@@ -266,7 +266,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 	actions.register({
 		name: "deleteProxy",
 		description: "Deletes a proxy that nothing references",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker, payload) => {
 			await asAdmin(ctx, invoker.userId);
 
@@ -278,7 +278,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 	actions.register({
 		name: "testProxy",
 		description: "Checks that a proxy can reach the public web",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker, payload) => {
 			await asAdmin(ctx, invoker.userId);
 
@@ -302,7 +302,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 	actions.register({
 		name: "saveStreamer",
 		description: "Creates or updates a streaming server",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker, payload) => {
 			await asAdmin(ctx, invoker.userId);
 
@@ -314,7 +314,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 	actions.register({
 		name: "deleteStreamer",
 		description: "Deletes a streaming server that nothing references",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker, payload) => {
 			await asAdmin(ctx, invoker.userId);
 
@@ -328,7 +328,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 	actions.register({
 		name: "testStreamer",
 		description: "Checks that a streaming server answers",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker, payload) => {
 			await asAdmin(ctx, invoker.userId);
 
@@ -348,7 +348,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 	actions.register({
 		name: "runDiagnostic",
 		description: "Runs the saved-settings diagnostic for one music provider",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker, payload) => {
 			await asAdmin(ctx, invoker.userId);
 
@@ -363,7 +363,7 @@ const registerAdminActions = (ctx: TMusicContext): void => {
 	actions.register({
 		name: "saveSource",
 		description: "Saves one music provider",
-		requires: Permission.MANAGE_PLUGINS,
+		requiresNativePermission: Permission.MANAGE_PLUGINS,
 		executes: async (invoker, payload) => {
 			await asAdmin(ctx, invoker.userId);
 
