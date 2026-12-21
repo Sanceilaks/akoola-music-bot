@@ -134,7 +134,7 @@ const usePlayer = () => {
 		yandex: true
 	});
 
-	const [source, setSource] = useState<MusicSourceId>("yandex");
+	const [source, setSource] = useState<MusicSourceId>("youtube");
 	const playerUpdatesRef = useRef(0);
 	const snapshotRequestRef = useRef(0);
 	const activeChannelRef = useRef<number | null>(currentVoiceChannelId ?? null);
@@ -211,9 +211,6 @@ const usePlayer = () => {
 					if (next[current])
 						return current;
 
-					if (next.yandex)
-						return "yandex";
-
 					if (next.youtube)
 						return "youtube";
 
@@ -222,6 +219,9 @@ const usePlayer = () => {
 
 					if (next.soundcloud)
 						return "soundcloud";
+
+					if (next.yandex)
+						return "yandex";
 
 					return current;
 				});

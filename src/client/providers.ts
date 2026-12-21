@@ -46,7 +46,7 @@ const PROVIDERS: readonly ProviderAccent[] = [
 
 const providerById = (id: string | null | undefined): ProviderAccent =>
 	PROVIDERS.find((provider) =>
-		provider.id === id) ?? PROVIDERS[3]!;
+		provider.id === id) ?? PROVIDERS[0]!;
 
 const isProviderId = (id: string | null | undefined): id is MusicSourceId =>
 	PROVIDERS.some((provider) =>
