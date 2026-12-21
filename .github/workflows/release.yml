@@ -21,7 +21,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: Sharkord/plugin-builder
-          ref: 01ecf2936298aeffdc0af368b741e39e091149d4
+          ref: d89aff8b0865994e17f13f056e80c81733c49f44
           path: .release-deps/plugin-builder
           persist-credentials: false
 
@@ -29,7 +29,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: Sharkord/sharkord
-          ref: 95fb76101d0cdd572b87f0e45fe09e50e9e581dd
+          ref: 0ab00eb30cfe7087b6c63fd7f96773974acac931
           path: .release-deps/sharkord
           persist-credentials: false
 
