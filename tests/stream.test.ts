@@ -544,3 +544,59 @@ describe("YDLS urls", () => {
 		}
 	});
 });
+
+describe("streaming slots", () => {
+	test("a fifth route can win when the first four stall and only one slot expires", async () => {
+		const failed: string[] = [];
+		const aborted: string[] = [];
+		let active = 0;
+		let peak = 0;
+
+		const winner = await firstAudio(["a", "b", "c", "d", "e"].map((id) =>
+			({
+				id,
+				start: async (signal: AbortSignal) => {
+					active += 1;
+					peak = Math.max(peak, active);
+					signal.addEventListener("abort", () => {
+						active -= 1;
+						aborted.push(id);
+					});
+
+					if (id !== "e")
+						await wait(1000, signal);
+
+					return { id, codec: null, stream: streamOf(bytes("ID3")), cancel: () =>
+						undefined };
+				}
+			})), new AbortController().signal, { failed: (id) => {
+			failed.push(id);
+		} }, 200);
+
+		expect(winner.id).toBe("e");
+		expect(peak).toBe(4);
+		expect(failed).toEqual(["a"]);
+		expect(aborted).toEqual(["a", "b", "c", "d"]);
+	});
+
+	test("the deadline releases a hung start and drops its late result", async () => {
+		const late = Promise.withResolvers<void>();
+		let cancelled = false;
+
+		const pending = firstAudio([{
+			id: "stalled",
+			start: async () => {
+				await late.promise;
+
+				return { id: "stalled", codec: null, stream: streamOf(bytes("ID3")), cancel: () => {
+					cancelled = true;
+				} };
+			}
+		}], new AbortController().signal, undefined, 40);
+
+		await expect(pending).rejects.toThrow(/stream\.timeout/);
+		late.resolve();
+		await wait(10);
+		expect(cancelled).toBe(true);
+	});
+});

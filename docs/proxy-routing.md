@@ -28,6 +28,8 @@ Selected Volna servers race track, album, playlist, and search requests in paral
 
 Without a custom streaming list, a service uses all Volna servers from its effective Metadata Source selection, including inheritance from General. Each generated entry inherits its instance streaming proxy and participates in the existing audio race. The list is resolved dynamically and is not saved as a snapshot. Provider Default uses the native provider streaming default. Explicit streaming lists override the generated defaults.
 
+Playback starts up to four entries at once, giving each configured mode a slot first. A failed entry frees a slot immediately. When more entries are waiting, Akoola divides the remaining startup time into rounds and replaces the oldest attempts as needed. The first validated stream wins. Player actions allow up to 27 seconds for metadata, queue waits and stream selection combined.
+
 Volna and YDLS entries default to Inherit from instance. Local yt-dlp and Raw link entries default to Inherit from service. The selectors offer separate inheritance routes:
 
 - **Inherit from instance:** use the selected Volna/YDLS instance's Proxy. Its Inherit from General resolves to global Streaming Proxy. This option is unavailable for local modes.

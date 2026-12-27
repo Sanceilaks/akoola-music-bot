@@ -3,6 +3,7 @@ import { loggedActions } from "./logging";
 import { searchMode } from "../search";
 import { text, translate, userError } from "../i18n/text";
 import { failureLine } from "./stream/label";
+import { START_TIMEOUT_MS } from "./stream/race";
 import { beginSkip, withChannelLock } from "./playback-lock";
 import { completeQueueTrack, getExistingState, getPlayerStateSnapshot, getState, moveQueueItem, removeQueueItem, setShuffle } from "./player-state";
 import { signalMusicStream } from "./ffmpeg";
@@ -72,10 +73,12 @@ const registerPlayerActions = (
 		description: "Queues the exact track selected in search results, or starts playback when idle",
 		requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
 		executes: async (invoker, payload) => {
+			const startDeadline = performance.now() + START_TIMEOUT_MS;
+
 			await assertFfmpegReady();
 
 			const channelId = requireVoiceChannelId(invoker.currentVoiceChannelId, "voice.play");
-			const options = getPlaybackSettings();
+			const options = { ...getPlaybackSettings(), startDeadline };
 			const track = searchResults.take(payload.id, invoker.userId, channelId);
 
 			if (track.sourceId === "local" || !options.config.providers[track.sourceId].enabled)
@@ -102,6 +105,8 @@ const registerPlayerActions = (
 		description: translate("en", "action.playMusicDescription"),
 		requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
 		executes: async (invoker, payload) => {
+			const startDeadline = performance.now() + START_TIMEOUT_MS;
+
 			await assertFfmpegReady();
 
 			const channelId = requireVoiceChannelId(
@@ -109,7 +114,7 @@ const registerPlayerActions = (
 				"voice.play"
 			);
 
-			const options = getPlaybackSettings();
+			const options = { ...getPlaybackSettings(), startDeadline };
 
 			const loaded = await resolveMusic(payload.query, payload.source, options, invoker.signal).catch((error: unknown) => {
 				ctx.logger.error("Music request failed", failureLine(error));
@@ -205,6 +210,8 @@ const registerPlayerActions = (
 		description: "Skips to the next queued track",
 		requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
 		executes: async (invoker) => {
+			const startDeadline = performance.now() + START_TIMEOUT_MS;
+
 			await assertFfmpegReady();
 
 			const channelId = requireVoiceChannelId(
@@ -212,7 +219,7 @@ const registerPlayerActions = (
 				"voice.skip"
 			);
 
-			const options = getPlaybackSettings();
+			const options = { ...getPlaybackSettings(), startDeadline };
 
 			// Count the click before waiting. The lock holder applies every click
 			// that landed while it was busy, and starts one stream.
@@ -231,6 +238,8 @@ const registerPlayerActions = (
 		description: "Plays a queued track right away",
 		requiresNativePermission: Permission.JOIN_VOICE_CHANNELS,
 		executes: async (invoker, payload) => {
+			const startDeadline = performance.now() + START_TIMEOUT_MS;
+
 			await assertFfmpegReady();
 
 			const channelId = requireVoiceChannelId(
@@ -238,7 +247,7 @@ const registerPlayerActions = (
 				"voice.jump"
 			);
 
-			const options = getPlaybackSettings();
+			const options = { ...getPlaybackSettings(), startDeadline };
 
 			const message = await withChannelLock(channelId, async () => {
 				const state = getState(channelId);

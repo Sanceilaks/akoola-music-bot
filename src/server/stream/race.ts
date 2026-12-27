@@ -21,20 +21,26 @@ type AudioReport = {
 };
 
 const MAX_PARALLEL = 4;
+// Leave three seconds for FFmpeg and the response within Sharkord's 30-second action limit.
+const START_TIMEOUT_MS = 27_000;
 
 const firstAudio = (
 	candidates: readonly AudioCandidate[],
-	parent: AbortSignal,
-	report?: AudioReport
+	signal: AbortSignal,
+	report?: AudioReport,
+	timeoutMs = START_TIMEOUT_MS
 ): Promise<AudioWin> => {
 	if (candidates.length === 0)
 		return Promise.reject(userError("stream.none"));
 
+	const parent = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
+	const waves = Math.ceil(candidates.length / MAX_PARALLEL);
+
 	return new Promise((resolve, reject) => {
 		let cursor = 0;
-		let pending = 0;
+		let rotation: ReturnType<typeof setInterval> | undefined;
 		let settled = false;
-		const controllers = new Map<string, AbortController>();
+		const controllers = new Map<AbortController, string>();
 		const reasons: string[] = [];
 		const details: string[] = [];
 
@@ -61,124 +67,117 @@ const firstAudio = (
 				...(details.length > 0 ? { detail: details.join(" | ").slice(0, 400) } : {})
 			});
 
-		const giveUp = (): Error => {
-			if (!parent.aborted)
-				return allFailed();
+		const cleanup = (): void => {
+			settled = true;
+			clearInterval(rotation);
+			parent.removeEventListener("abort", onParent);
 
-			return isDeadline(parent) ? deadlineFailure() : userError("stream.cancelled");
-		};
+			for (const controller of controllers.keys())
+				controller.abort(parent.reason);
 
-		const stopLosers = (keep: string | null, reason?: unknown): void => {
-			for (const [id, controller] of controllers)
-				if (id !== keep)
-					controller.abort(reason);
+			controllers.clear();
 		};
 
 		const finish = (error: Error): void => {
 			if (settled)
 				return;
 
-			settled = true;
-			stopLosers(null, isDeadline(parent) ? parent.reason : undefined);
+			cleanup();
 			reject(error);
+		};
+
+		const run = async (candidate: AudioCandidate, controller: AbortController): Promise<void> => {
+			try {
+				const result = await candidate.start(controller.signal);
+
+				controllers.delete(controller);
+
+				if (settled || parent.aborted || controller.signal.aborted) {
+					result.cancel();
+
+					return;
+				}
+
+				cleanup();
+				resolve(result);
+			} catch (error) {
+				if (!controllers.delete(controller) || settled)
+					return;
+
+				remember(error);
+
+				if (userKey(error) !== "stream.cancelled")
+					report?.failed?.(candidate.id, error);
+
+				launch();
+			}
 		};
 
 		const launch = (): void => {
 			if (settled || parent.aborted)
 				return;
 
-			while (pending < MAX_PARALLEL && cursor < candidates.length) {
-				const candidate = candidates[cursor];
-
-				cursor += 1;
+			while (controllers.size < MAX_PARALLEL && cursor < candidates.length) {
+				const candidate = candidates[cursor++];
 
 				if (!candidate)
 					continue;
 
 				const controller = new AbortController();
 
-				controllers.set(candidate.id, controller);
-				pending += 1;
-
-				if (parent.aborted)
-					controller.abort();
-
-				void candidate
-					.start(controller.signal)
-					.then((result) => {
-						pending -= 1;
-						controllers.delete(candidate.id);
-
-						if (settled || parent.aborted || controller.signal.aborted) {
-							result.cancel();
-
-							if (!settled && pending === 0 && (parent.aborted || cursor >= candidates.length))
-								finish(giveUp());
-							else
-								launch();
-
-							return;
-						}
-
-						settled = true;
-						stopLosers(candidate.id);
-						resolve(result);
-					})
-					.catch((error: unknown) => {
-						pending -= 1;
-						controllers.delete(candidate.id);
-						remember(error);
-
-						if (!settled && userKey(error) !== "stream.cancelled")
-							report?.failed?.(candidate.id, error);
-
-						if (settled)
-							return;
-
-						if (parent.aborted && !isDeadline(parent)) {
-							finish(userError("stream.cancelled"));
-
-							return;
-						}
-
-						launch();
-
-						if (pending === 0 && (cursor >= candidates.length || parent.aborted))
-							finish(giveUp());
-					});
+				controllers.set(controller, candidate.id);
+				void run(candidate, controller);
 			}
 
-			if (!settled && pending === 0 && cursor >= candidates.length)
-				finish(giveUp());
+			if (cursor >= candidates.length)
+				clearInterval(rotation);
+
+			if (controllers.size === 0)
+				finish(allFailed());
 		};
 
 		const onParent = (): void => {
-			if (settled)
-				return;
+			clearInterval(rotation);
 
 			if (!isDeadline(parent)) {
-				stopLosers(null);
 				finish(userError("stream.cancelled"));
 
 				return;
 			}
 
-			stopLosers(null, parent.reason);
+			for (const controller of controllers.keys())
+				controller.abort(parent.reason);
 
-			if (pending === 0)
-				finish(deadlineFailure());
+			// Collect immediate cancellation details without waiting for unresponsive transports.
+			setTimeout(() =>
+				finish(deadlineFailure()), 0);
 		};
 
 		if (parent.aborted) {
-			finish(userError("stream.cancelled"));
+			finish(isDeadline(parent) ? deadlineFailure() : userError("stream.cancelled"));
 
 			return;
 		}
 
 		parent.addEventListener("abort", onParent, { once: true });
+
+		// Only retire as many stalled attempts as there are waiting alternatives.
+		if (waves > 1)
+			rotation = setInterval(() => {
+				const count = Math.min(controllers.size, candidates.length - cursor);
+
+				for (const [controller, id] of [...controllers].slice(0, count)) {
+					controllers.delete(controller);
+					controller.abort(new DOMException("Streaming slot expired", "TimeoutError"));
+					report?.failed?.(id, userError("stream.timeout"));
+				}
+
+				launch();
+			}, Math.max(1, Math.floor(timeoutMs / waves)));
+
 		launch();
 	});
 };
 
-export { firstAudio };
+export { firstAudio, START_TIMEOUT_MS };
 export type { AudioCandidate, AudioReport, AudioWin };

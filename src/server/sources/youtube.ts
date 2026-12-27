@@ -520,7 +520,7 @@ const youtubeSource: MusicSource = {
 
 		const media = track.canonicalUrl || watchUrl(track.trackId);
 
-		return openProviderAudio(runtime.config, "youtube", media, signal, log);
+		return openProviderAudio(runtime.config, "youtube", media, signal, log, { startDeadline: runtime.startDeadline });
 	}
 };
 

@@ -47,6 +47,7 @@ type ResolvedAudio = {
 };
 
 type PlaybackRuntime = {
+	startDeadline?: number;
 	bitrate: string;
 	config: StoredConfig;
 };

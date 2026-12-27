@@ -101,6 +101,8 @@ const startMusicStream = async (
 	failedStarts = 0,
 	signal?: AbortSignal
 ): Promise<UserText> => {
+	const { startDeadline } = options;
+
 	options = livePlaybackSettings();
 
 	const state = getState(channelId);
@@ -166,7 +168,7 @@ const startMusicStream = async (
 	let opened: ResolvedAudio | null = null;
 
 	try {
-		const audio = await openTrackAudio(track, options, audioAbort.signal, {
+		const audio = await openTrackAudio(track, { ...options, startDeadline }, audioAbort.signal, {
 			error: (message, detail) =>
 				ctx.logger.error(message, detail)
 		});
@@ -332,7 +334,7 @@ const startMusicStream = async (
 
 		ctx.logger.error(`Playback did not start in channel ${channelId} (provider ${track.sourceId})${route}`, failureLine(error));
 
-		const nextItem = continueAfterFailedStart(state.queue.length, state.fastFails)
+		const nextItem = (startDeadline === undefined || performance.now() < startDeadline) && continueAfterFailedStart(state.queue.length, state.fastFails)
 			? takeNextFromQueue(channelId, true)
 			: null;
 
@@ -340,7 +342,7 @@ const startMusicStream = async (
 		releaseOwnedResources(ctx, channelId, state);
 
 		if (nextItem)
-			return startMusicStream(ctx, channelId, nextItem, options, state.fastFails, signal);
+			return startMusicStream(ctx, channelId, nextItem, { ...options, startDeadline }, state.fastFails, signal);
 
 		state.endAction = "stop";
 		publishPlayerState(ctx, channelId);
@@ -608,7 +610,7 @@ const queueOrStart = async (
 	options: PlaybackSettings,
 	signal?: AbortSignal
 ): Promise<UserText> => {
-	options = livePlaybackSettings();
+	options = { ...livePlaybackSettings(), startDeadline: options.startDeadline };
 
 	const state = getState(channelId);
 	const [first, ...rest] = tracks;

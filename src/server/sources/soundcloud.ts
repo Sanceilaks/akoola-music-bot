@@ -375,6 +375,7 @@ const soundcloudSource: MusicSource = {
 			throw userError("track.linkMissing");
 
 		return openProviderAudio(runtime.config, "soundcloud", track.canonicalUrl, signal, log, {
+			startDeadline: runtime.startDeadline,
 			resolveRaw: (proxy, child) =>
 				resolveYtDlpAudio(track.canonicalUrl!, proxy, child, undefined, runtime.config.ytDlpCookies)
 		});

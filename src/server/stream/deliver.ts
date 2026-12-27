@@ -4,13 +4,15 @@ import { openVolna } from "../net/volna";
 import type { ResolvedAudio } from "../sources/types";
 import { openRawLinkPlan, type RawLinkResolver } from "./raw-link";
 import { failureLine, streamingOptionLabel, type StreamLog } from "./label";
+import { isDeadline } from "./deadline";
 import { firstAudio } from "./race";
 import { openYdls } from "./ydls";
 import { openYtDlp } from "./ytdlp";
 
-const START_TIMEOUT_MS = 20_000;
+const MATCH_ATTEMPT_MS = 10_000;
 
 type AudioOptions = {
+	startDeadline?: number;
 	resolveRaw?: RawLinkResolver;
 	matchLegacyUrl?: (signal: AbortSignal) => Promise<string | readonly string[]>;
 };
@@ -48,6 +50,16 @@ const openProviderAudio = async (
 	if (plans.length === 0)
 		throw userError("stream.none");
 
+	// Give each transport a slot before trying more instances of the same kind.
+	const modes = new Set(plans.map((plan) =>
+		plan.mode));
+
+	const first = plans.filter((plan) =>
+		modes.delete(plan.mode));
+
+	const ordered = [...first, ...plans.filter((plan) =>
+		!first.includes(plan))];
+
 	const labels = new Map(plans.map((plan) =>
 		[plan.id, streamingOptionLabel({
 			mode: plan.mode,
@@ -70,7 +82,7 @@ const openProviderAudio = async (
 
 	const openLegacy = async <T>(
 		startup: AbortSignal,
-		open: (url: string) => Promise<T>
+		open: (url: string, deadline: AbortSignal) => Promise<T>
 	): Promise<T> => {
 		const urls = await resolveLegacyUrls(startup);
 		let failure: unknown;
@@ -78,9 +90,13 @@ const openProviderAudio = async (
 		if (urls.length === 0)
 			throw userError("spotify.noMatch");
 
-		for (const url of urls)
+		for (const [index, url] of urls.entries())
 			try {
-				return await open(url);
+				startup.throwIfAborted();
+
+				const more = index + 1 < urls.length;
+
+				return await open(url, more ? AbortSignal.timeout(MATCH_ATTEMPT_MS) : startup);
 			} catch (error) {
 				if (startup.aborted)
 					throw error;
@@ -92,14 +108,18 @@ const openProviderAudio = async (
 		throw failure;
 	};
 
+	const remaining = !seek && options.startDeadline !== undefined
+		? Math.ceil(options.startDeadline - performance.now())
+		: undefined;
+
+	if (remaining !== undefined && remaining <= 0)
+		throw userError("stream.timeout");
+
 	const winner = await firstAudio(
-		plans.map((plan) =>
+		ordered.map((plan) =>
 			({
 				id: plan.id,
 				start: async (child) => {
-					const timeout = AbortSignal.timeout(START_TIMEOUT_MS);
-					const startup = AbortSignal.any([child, timeout]);
-
 					const opened = await (async () => {
 						switch (plan.mode) {
 							case "volna": {
@@ -109,17 +129,17 @@ const openProviderAudio = async (
 								const { streamer } = plan;
 
 								if (provider === "spotify" && config.providers.spotify.localVolnaMatch && options.matchLegacyUrl)
-									return openLegacy(startup, (url) =>
-										openVolna(streamer, plan.proxy, url, child, timeout, { config, provider: "youtube" }));
+									return openLegacy(child, (url, deadline) =>
+										openVolna(streamer, plan.proxy, url, child, deadline, { config, provider: "youtube" }));
 
-								return openVolna(streamer, plan.proxy, mediaUrl, child, timeout, { config, provider });
+								return openVolna(streamer, plan.proxy, mediaUrl, child, child, { config, provider });
 							}
 
 							case "raw-link":
 								if (!options.resolveRaw)
 									throw userError("stream.none");
 
-								return openRawLinkPlan(plan.proxy, options.resolveRaw, startup, child);
+								return openRawLinkPlan(plan.proxy, options.resolveRaw, child);
 
 							case "ydls": {
 								const { streamer } = plan;
@@ -127,16 +147,16 @@ const openProviderAudio = async (
 								if (!streamer)
 									throw userError("admin.streamerMissing");
 
-								return openLegacy(startup, (url) =>
-									openYdls(streamer.baseUrl, streamer.headers, url, plan.proxy, child, timeout));
+								return openLegacy(child, (url, deadline) =>
+									openYdls(streamer.baseUrl, streamer.headers, url, plan.proxy, child, deadline));
 							}
 
 							case "yt-dlp":
-								return openLegacy(startup, (url) =>
-									openYtDlp(url, plan.proxy, child, timeout, config.ytDlpCookies));
+								return openLegacy(child, (url, deadline) =>
+									openYtDlp(url, plan.proxy, child, deadline, config.ytDlpCookies));
 						}
 					})().catch((error: unknown) => {
-						if (timeout.aborted && !child.aborted)
+						if (isDeadline(child))
 							throw userError("stream.timeout");
 
 						if (child.aborted)
@@ -144,15 +164,6 @@ const openProviderAudio = async (
 
 						throw error;
 					});
-
-					if (timeout.aborted && !child.aborted) {
-						if ("url" in opened)
-							void opened.remove?.();
-						else
-							opened.cancel();
-
-						throw userError("stream.timeout", { detail: "audio was ready only after the start deadline" });
-					}
 
 					return {
 						id: plan.id,
@@ -176,7 +187,8 @@ const openProviderAudio = async (
 			failed: (id, error) => {
 				log?.error(`Streaming option failed: ${labels.get(id) ?? id}`, failureLine(error));
 			}
-		}
+		},
+		remaining
 	).finally(() =>
 		matchAbort.abort());
 

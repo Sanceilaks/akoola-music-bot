@@ -233,34 +233,24 @@ const matchSpotifyAudio = async (
 	const requested = recordingOf(track);
 	const query = matchQuery(track);
 
-	const searches = [
-		{ name: "YouTube Music", search: searchSongItems },
-		{ name: "YouTube", search: searchVideoItems }
-	];
+	const controller = new AbortController();
+	const startup = AbortSignal.any([signal, controller.signal]);
 
-	let lastFailure = "";
+	const find = async (name: string, search: typeof searchSongItems): Promise<string[]> => {
+		startup.throwIfAborted();
 
-	for (const { name, search } of searches) {
-		if (signal.aborted)
-			throw userError("stream.cancelled");
+		const songs = await metadataSignal.run(startup, () =>
+			search(runtime.config, query)).catch((error: unknown) => {
+			startup.throwIfAborted();
 
-		let songs: Awaited<ReturnType<typeof searchSongItems>>;
+			const detail = technicalDetail(error) || `${name} search failed`;
 
-		try {
-			songs = await search(runtime.config, query);
-		} catch (error) {
-			if (signal.aborted)
-				throw userError("stream.cancelled");
+			log?.error(`${name} search failed`, detail);
 
-			lastFailure = technicalDetail(error) || `${name} search failed`;
+			throw userError("spotify.noMatch", { detail }, error);
+		});
 
-			log?.error(`${name} search failed`, lastFailure);
-
-			continue;
-		}
-
-		if (signal.aborted)
-			throw userError("stream.cancelled");
+		startup.throwIfAborted();
 
 		const indexes = pickMatches(
 			requested,
@@ -278,7 +268,7 @@ const matchSpotifyAudio = async (
 					score: scoreRecording(requested, song.recording)
 				}));
 
-			lastFailure = songs.length === 0
+			const lastFailure = songs.length === 0
 				? `${name} returned no candidates`
 				: `${name} returned no acceptable match`;
 
@@ -287,7 +277,7 @@ const matchSpotifyAudio = async (
 				JSON.stringify({ requested, candidates: diagnostics })
 			);
 
-			continue;
+			throw userError("spotify.noMatch", { detail: lastFailure });
 		}
 
 		const urls = indexes.flatMap((index) => {
@@ -297,17 +287,42 @@ const matchSpotifyAudio = async (
 		});
 
 		if (urls.length === 0)
-			continue;
+			throw userError("spotify.noMatch");
 
+		return urls;
+	};
+
+	// Give Music a head start, but don't serialize a slow Music request and video search.
+	const fallback = Promise.withResolvers<void>();
+
+	const timer = setTimeout(() =>
+		fallback.resolve(), 1500);
+
+	const music = find("YouTube Music", searchSongItems);
+
+	void music.catch(() =>
+		fallback.resolve());
+
+	try {
+		const urls = await Promise.any([
+			music,
+			fallback.promise.then(() =>
+				find("YouTube", searchVideoItems))
+		]);
+
+		signal.throwIfAborted();
 		rememberMatch(track.trackId, urls);
 
 		return urls;
-	}
+	} catch (error) {
+		if (signal.aborted)
+			throw userError("stream.cancelled");
 
-	throw userError(
-		"spotify.noMatch",
-		lastFailure ? { detail: lastFailure } : {}
-	);
+		throw error instanceof AggregateError ? error.errors[1] : error;
+	} finally {
+		clearTimeout(timer);
+		controller.abort();
+	}
 };
 
 const spotifySource: MusicSource = {
@@ -422,6 +437,7 @@ const spotifySource: MusicSource = {
 		let matchedUrls: Promise<string[]> | undefined;
 
 		return openProviderAudio(runtime.config, "spotify", url, signal, log, {
+			startDeadline: runtime.startDeadline,
 			matchLegacyUrl: (child) =>
 				matchedUrls ??= matchSpotifyAudio(track, runtime, child, log)
 		});

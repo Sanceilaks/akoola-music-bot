@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,8 +9,11 @@ import {
 	fromTrack,
 	matchQuery,
 	recordingOf,
-	rememberMatch
+	rememberMatch,
+	spotifySource
 } from "../src/server/sources/spotify";
+import * as youtube from "../src/server/sources/youtube";
+import { metadataSignal } from "../src/server/net/fetch";
 import { blankTrack } from "../src/server/sources/types";
 import { openProviderAudio } from "../src/server/stream/deliver";
 
@@ -262,4 +265,52 @@ describe("Spotify local Volna match setting", () => {
 			provider.id === "spotify")?.localVolnaMatch).toBe(true);
 		expect(saveProvider(saved, { id: "spotify", enabled: true, proxy: "inherit" }).providers.spotify.localVolnaMatch).toBe(true);
 	});
+});
+
+test("slow Music search does not block a shared Spotify match and is cancelled after video wins", async () => {
+	const track = blankTrack({
+		sourceId: "spotify", trackId: "hedge", title: "Test Song", label: "Test Artist — Test Song",
+		artists: ["Test Artist"], durationSeconds: 180, coverUrl: null, source: "link"
+	});
+
+	let config = defaultConfig();
+
+	config.providers.spotify.enabled = true;
+	config.providers.spotify.localVolnaMatch = true;
+
+	for (const name of ["one", "two"])
+		config = upsertStreamer(config, { name, kind: "volna", baseUrl: `https://${name}.example` });
+
+	config.providers.spotify.streaming = config.streamers.map(({ id }) =>
+		({ id, mode: "volna", proxy: "direct", streamerId: id }));
+
+	let aborted = false;
+
+	const music = spyOn(youtube, "searchSongItems").mockImplementation(() =>
+		new Promise((_, reject) => {
+			metadataSignal.getStore()?.addEventListener("abort", () => {
+				aborted = true;
+				reject(new Error("cancelled"));
+			});
+		}));
+
+	const video = spyOn(youtube, "searchVideoItems").mockResolvedValue([{ id: "video", recording: recordingOf(track) }]);
+
+	const request = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () =>
+		new Response("ID3audio"), { preconnect: globalThis.fetch.preconnect }));
+
+	try {
+		const audio = await spotifySource.openAudio(track, { config, bitrate: "128k" }, new AbortController().signal);
+
+		expect(music).toHaveBeenCalledTimes(1);
+		expect(video).toHaveBeenCalledTimes(1);
+		expect(request).toHaveBeenCalledTimes(2);
+		expect(aborted).toBe(true);
+		expect(cachedMatch("hedge")).toEqual(["https://www.youtube.com/watch?v=video"]);
+		await audio.remove?.();
+	} finally {
+		music.mockRestore();
+		video.mockRestore();
+		request.mockRestore();
+	}
 });

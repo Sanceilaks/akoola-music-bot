@@ -77,6 +77,7 @@ const yandexSource: MusicSource = {
 		const url = track.canonicalUrl ?? `https://music.yandex.ru/track/${encodeURIComponent(track.trackId)}`;
 
 		return openProviderAudio(runtime.config, "yandex", url, signal, log, {
+			startDeadline: runtime.startDeadline,
 			resolveRaw: async (proxy, child) => {
 				const fetchImpl = createFetch(proxy);
 				const audio = await resolveAudioUrl(createClient(token, fetchImpl), token, track.trackId, fetchImpl, child);

@@ -265,3 +265,42 @@ printf '%s' '{"url":"https://playlist.example/hls.m3u8","protocol":"m3u8_native"
 		}
 	});
 });
+
+test("a different mode starts alongside the first instances and survives the startup deadline", async () => {
+	const config = defaultConfig();
+
+	config.streamers = ["a", "b", "c", "d"].map((id) =>
+		({ id, name: id, baseUrl: `https://${id}.example`, headers: [], kind: "volna", proxy: "direct", trustCredentials: false }));
+	config.providers.soundcloud.streaming = config.streamers.map(({ id }) =>
+		({ id, mode: "volna", streamerId: id, proxy: "direct" }));
+	config.providers.soundcloud.streaming.push({ id: "raw", mode: "raw-link", streamerId: null, proxy: "direct" });
+
+	let stalled = 0;
+	let cancelled = 0;
+
+	globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+		if (String(input).includes("raw.example"))
+			return new Response("ID3audio");
+
+		stalled += 1;
+
+		return new Promise<Response>((_, reject) => {
+			init?.signal?.addEventListener("abort", () => {
+				cancelled += 1;
+				reject(new Error("cancelled"));
+			});
+		});
+	}, { preconnect: originalFetch.preconnect });
+
+	const audio = await openProviderAudio(config, "soundcloud", "https://soundcloud.com/a/b", new AbortController().signal, undefined, {
+		startDeadline: performance.now() + 150,
+		resolveRaw: async () =>
+			({ url: "https://raw.example/file.mp3", protocol: "http" })
+	});
+
+	expect(stalled).toBe(3);
+	expect(cancelled).toBe(3);
+	await Bun.sleep(200);
+	expect(await new Response(audio.body?.stream).text()).toBe("ID3audio");
+	await audio.remove?.();
+});
