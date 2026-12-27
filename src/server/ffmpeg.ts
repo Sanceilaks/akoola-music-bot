@@ -190,9 +190,8 @@ const normalizeBitrate = (bitrate: string | undefined): string => {
 
 const opusAverageBitrate = (bitrate: string | undefined): number => {
 	const normalized = normalizeBitrate(bitrate);
-	const kilobits = Number.parseFloat(normalized);
 
-	return Number.isFinite(kilobits) ? Math.round(kilobits * 1000) : 128000;
+	return Math.round(Number.parseFloat(normalized) * (normalized.endsWith("k") ? 1000 : 1));
 };
 
 const opusRtpCodecParameters = (bitrate: string | undefined) =>
@@ -418,6 +417,21 @@ const spawnMusicStream = async (
 	}
 
 	const fileInput = !input.startsWith("pipe:");
+	// A 20 ms packet at 512 kb/s exceeds the 1188-byte RTP payload budget.
+	const highRate = opusAverageBitrate(audioBitrate) > 256000;
+	const frameMs = highRate ? 10 : 20;
+
+	// Pace decoded samples, independent of input packet sizes and timestamps.
+	// Trim pipes before pacing so seeking does not wait through discarded audio.
+	const filters = [
+		"aresample=48000",
+		...(!fileInput && seeking ? [`atrim=start_sample=${Math.round(seekSeconds * 48000)}`] : []),
+		`asetnsamples=n=${frameMs * 48}:p=0`,
+		"asetpts=N/SR/TB",
+		// Reset the clock after a stall or SIGSTOP instead of replaying the backlog in a burst.
+		"arealtime=limit=0.05"
+	];
+
 	const hlsHeaders = rawHls ? rawHeaders(options.streamInput?.headers) : {};
 
 	const headerText = Object.entries(hlsHeaders).map(([name, value]) =>
@@ -430,13 +444,11 @@ const spawnMusicStream = async (
 		"level+warning",
 		...(fileInput && seeking ? ["-ss", seekSeconds.toFixed(3)] : []),
 		...(rawHls && headerText ? ["-headers", headerText] : []),
-		"-re",
-		"-readrate_initial_burst",
-		"0",
 		"-i",
 		input,
-		...(!fileInput && seeking ? ["-ss", seekSeconds.toFixed(3)] : []),
 		"-vn",
+		"-af",
+		filters.join(","),
 		"-c:a",
 		"libopus",
 		"-ar",
@@ -446,7 +458,9 @@ const spawnMusicStream = async (
 		"-mapping_family",
 		"0",
 		"-vbr",
-		"on",
+		highRate ? "off" : "constrained",
+		"-frame_duration",
+		String(frameMs),
 		"-b:a",
 		audioBitrate,
 		"-application",
