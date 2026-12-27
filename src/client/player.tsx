@@ -454,7 +454,10 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
 				onCloseAutoFocus={(event) =>
 					event.preventDefault()}
 				onInteractOutside={(event) => {
-					if (event.target instanceof Element && event.target.closest(".akoola-search"))
+					// Keep live search open while the provider tabs change its source.
+					const searchControls = live ? ".akoola-search, .akoola-providers" : ".akoola-search";
+
+					if (event.target instanceof Element && event.target.closest(searchControls))
 						event.preventDefault();
 				}}
 			>
