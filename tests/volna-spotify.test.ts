@@ -369,8 +369,8 @@ test("the Spotify token endpoint uses the source Metadata Proxy even when Volna 
 		await resolveMusic(spotifyUrl, undefined, runtime());
 		config = upsertProxy(config, { name: "Spotify proxy", url: `http://127.0.0.1:${port}` });
 		config = saveProvider(config, { id: "spotify", enabled: true, proxy: config.proxies[0]!.id });
-		await expect(resolveMusic(spotifyUrl, undefined, runtime())).rejects.toMatchObject({ userKey: "spotify.tokenAcquisition" });
-		expect(requests).toEqual(["CONNECT accounts.spotify.com:443 HTTP/1.1"]);
+		await expect(resolveMusic(spotifyUrl, undefined, runtime())).rejects.toMatchObject({ userKey: "spotify.tokenUnavailable" });
+		expect(requests).toEqual(Array(2).fill("CONNECT accounts.spotify.com:443 HTTP/1.1"));
 	} finally {
 		proxy.close();
 	}
@@ -424,3 +424,41 @@ test("Spotify and Yandex can keep YDLS or raw-link rows beside a trusted Volna s
 			]
 		})).toThrow(/admin\.volnaTrustRequired/);
 });
+
+test("a cold Spotify token timeout retries once for all Volna servers before metadata is sent", async () => {
+	const config = configured("cold-start", ["first", "second", "third"]);
+	const runtime = { config, bitrate: config.bitrate };
+	const attempts: AbortSignal[] = [];
+	const metadata: string[] = [];
+
+	stubFetch(async (input, init) => {
+		const url = new URL(String(input));
+
+		if (url.hostname === "accounts.spotify.com") {
+			const signal = init!.signal!;
+
+			attempts.push(signal);
+
+			if (attempts.length === 1)
+				return new Promise<Response>((_, reject) => {
+					signal.addEventListener("abort", () =>
+						reject(signal.reason), { once: true });
+				});
+
+			expect(signal.aborted).toBe(false);
+			expect(new URLSearchParams(String(init?.body)).get("refresh_token")).toBe("user-refresh");
+
+			return token("recovered");
+		}
+
+		metadata.push(new Headers(init?.headers).get("X-Spotify-Token")!);
+
+		return Response.json(track);
+	});
+
+	await resolveMusic(spotifyUrl, undefined, runtime);
+	expect(attempts[0]?.aborted).toBe(true);
+	expect(metadata).toEqual(Array(3).fill("Bearer recovered"));
+	await resolveMusic(spotifyUrl, undefined, runtime);
+	expect(attempts).toHaveLength(2);
+}, 9000);

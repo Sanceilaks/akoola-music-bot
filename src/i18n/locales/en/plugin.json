@@ -309,6 +309,7 @@
   "soundcloud.failed": "SoundCloud did not answer.",
   "soundcloud.likesEmpty": "This SoundCloud profile has no playable liked tracks in the import limit.",
   "spotify.credentials": "Spotify needs a client ID and client secret.",
+  "spotify.tokenUnavailable": "Could not reach the Spotify authorization server. Try again later or check the Spotify Metadata Proxy.",
   "spotify.tokenAcquisition": "Could not obtain an access token from Spotify. Check the client ID, client secret, optional refresh token, and Spotify Metadata Proxy.",
   "spotify.failed": "Spotify did not answer.",
   "spotify.forbidden": "Spotify refused this request. The app may not have access.",

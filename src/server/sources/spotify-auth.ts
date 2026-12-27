@@ -1,11 +1,14 @@
 import { createHash } from "crypto";
 import { SpotifyApi, type AccessToken, type IAuthStrategy, type SdkConfiguration } from "@spotify/web-api-ts-sdk";
-import { userError } from "../../i18n/text";
+import { userError, userKey } from "../../i18n/text";
 import { resolveMetadataProxy, type StoredConfig } from "../config/model";
 import { cancellableFetch, createFetch, metadataSignal, proxyKey, type ProxyFetch } from "../net/fetch";
 
 const TOKEN_URL = "https://accounts.spotify.com/api/token";
 const EXPIRY_MARGIN_MS = 30_000;
+const TOKEN_TIMEOUT_MS = 15_000;
+const FIRST_ATTEMPT_MS = 5_000;
+const RETRY_DELAY_MS = 250;
 
 // ClientCredentialsStrategy calls the global fetch for tokens and ignores the
 // fetch passed to SpotifyApi. This strategy uses the same transport for the
@@ -72,10 +75,28 @@ class ProxiedClientCredentials implements IAuthStrategy {
 	}
 
 	private async requestToken(): Promise<AccessToken> {
+		// All callers share both attempts. Leave time for Volna within its metadata deadline.
+		const deadline = AbortSignal.timeout(TOKEN_TIMEOUT_MS);
+
+		try {
+			return await this.exchangeToken(AbortSignal.timeout(FIRST_ATTEMPT_MS));
+		} catch (error) {
+			if (userKey(error) !== "spotify.tokenUnavailable" || deadline.aborted)
+				throw error;
+
+			await Bun.sleep(RETRY_DELAY_MS);
+
+			if (deadline.aborted)
+				throw error;
+
+			return this.exchangeToken(deadline);
+		}
+	}
+
+	private async exchangeToken(signal: AbortSignal): Promise<AccessToken> {
 		const credentials = Buffer.from(`${this.clientId}:${this.clientSecret}`).toString("base64");
 		const refresh = this.refreshToken;
 
-		const signal = AbortSignal.timeout(15_000);
 		let response: Response;
 
 		try {
@@ -91,25 +112,40 @@ class ProxiedClientCredentials implements IAuthStrategy {
 					? `grant_type=refresh_token&refresh_token=${encodeURIComponent(refresh)}`
 					: "grant_type=client_credentials"
 			});
-		} catch {
-			throw userError("spotify.tokenAcquisition", { detail: signal.aborted ? "Request timed out" : "Transport error" });
+		} catch (error) {
+			if (userKey(error))
+				throw error;
+
+			throw userError("spotify.tokenUnavailable", { detail: signal.aborted ? "Request timed out" : "Transport error" }, error);
 		}
 
 		if (!response.ok) {
 			void response.body?.cancel().catch(() =>
 				undefined);
 
-			throw userError("spotify.tokenAcquisition", { detail: `HTTP ${response.status}` });
+			const detail = `HTTP ${response.status}`;
+
+			if ([400, 401, 403].includes(response.status))
+				throw userError("spotify.tokenAcquisition", { detail });
+
+			if ([408, 500, 502, 503, 504].includes(response.status) && !response.headers.has("Retry-After"))
+				throw userError("spotify.tokenUnavailable", { detail });
+
+			throw userError("spotify.failed", { detail });
 		}
 
-		const json = await response.json().catch(() =>
-			null) as Partial<AccessToken> | null;
+		const json = await response.json().catch((error: unknown) => {
+			if (error instanceof SyntaxError)
+				return null;
+
+			throw userError("spotify.tokenUnavailable", { detail: signal.aborted ? "Request timed out" : "Token response interrupted" }, error);
+		}) as Partial<AccessToken> | null;
 
 		const expiresIn = Number(json?.expires_in);
 
 		if (typeof json?.access_token !== "string" || !/^[a-z\d._~+/=-]+$/i.test(json.access_token)
 			|| !Number.isSafeInteger(expiresIn) || expiresIn <= 0)
-			throw userError("spotify.tokenAcquisition", { detail: "Invalid token response" });
+			throw userError("spotify.failed", { detail: "Invalid token response" });
 
 		const token: AccessToken = {
 			access_token: json.access_token,

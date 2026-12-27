@@ -198,3 +198,33 @@ describe("spotify transport auth", () => {
 		expect(spotifyCacheKey(saved)).not.toBe(spotifyCacheKey(cleared));
 	});
 });
+
+test("Spotify retries a temporary token gateway failure within the same shared request", async () => {
+	let calls = 0;
+
+	const auth = new ProxiedClientCredentials("id", "secret", async () =>
+		++calls === 1 ? new Response(null, { status: 503 }) : json({ access_token: "ok", expires_in: 3600 }));
+
+	const tokens = await Promise.all([auth.getOrCreateAccessToken(), auth.getOrCreateAccessToken()]);
+
+	expect(calls).toBe(2);
+	expect(tokens[0]).toBe(tokens[1]);
+	expect(tokens[0].access_token).toBe("ok");
+});
+
+test("Spotify does not retry rejected credentials, redirects or rate limits", async () => {
+	for (const status of [400, 401, 403, 302, 429, 503]) {
+		let calls = 0;
+
+		const auth = new ProxiedClientCredentials("id", "secret", async () => {
+			calls += 1;
+
+			return new Response(null, { status, headers: status === 503 ? { "Retry-After": "30" } : {} });
+		});
+
+		await expect(auth.getOrCreateAccessToken()).rejects.toMatchObject({
+			userKey: [400, 401, 403].includes(status) ? "spotify.tokenAcquisition" : "spotify.failed"
+		});
+		expect(calls).toBe(1);
+	}
+});
